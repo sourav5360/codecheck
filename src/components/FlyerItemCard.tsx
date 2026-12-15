@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, Store } from "lucide-react";
+import { Check, Clock, Scissors, Store } from "lucide-react";
 import type { FlyerItemDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useApp } from "./AppProviders";
 
 function formatFlyerExpiry(validTo: string | null): { label: string; urgent: boolean } {
   if (!validTo) return { label: "Weekly flyer", urgent: false };
@@ -24,8 +25,16 @@ function formatFlyerExpiry(validTo: string | null): { label: string; urgent: boo
   return { label: `Ends ${formatted}`, urgent: false };
 }
 
-export function FlyerItemCard({ item }: { item: FlyerItemDTO }) {
+export function FlyerItemCard({
+  item,
+  onTrackPrice,
+}: {
+  item: FlyerItemDTO;
+  onTrackPrice?: (item: FlyerItemDTO) => void;
+}) {
+  const { isFlyerClipped, toggleClipFlyer } = useApp();
   const [imgFailed, setImgFailed] = useState(false);
+  const clipped = isFlyerClipped(item.id);
   const expiry = formatFlyerExpiry(item.validTo);
   const monogram = item.merchant
     .split(/\s+/)
@@ -55,9 +64,35 @@ export function FlyerItemCard({ item }: { item: FlyerItemDTO }) {
       </div>
 
       <div className="min-w-0 flex-1">
-        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-zinc-950 dark:text-zinc-50">
-          {item.name}
-        </h3>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-zinc-950 dark:text-zinc-50">
+            {item.name}
+          </h3>
+
+          {/* 1-Tap Price-Match Clip Button */}
+          <button
+            type="button"
+            onClick={() => toggleClipFlyer(item)}
+            className={cn(
+              "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition active:scale-95",
+              clipped
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-400"
+                : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300"
+            )}
+          >
+            {clipped ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                Clipped
+              </>
+            ) : (
+              <>
+                <Scissors className="h-3.5 w-3.5" />
+                Clip
+              </>
+            )}
+          </button>
+        </div>
 
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
           <span className="inline-flex items-center gap-1 font-medium text-zinc-700 dark:text-zinc-300">
@@ -77,22 +112,34 @@ export function FlyerItemCard({ item }: { item: FlyerItemDTO }) {
           </span>
         </div>
 
-        {/* Price + Multi-buy / Sale story */}
-        <div className="mt-2 flex flex-wrap items-baseline gap-2">
-          {item.currentPrice !== null && (
-            <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
-              ${item.currentPrice.toFixed(2)}
-            </span>
-          )}
-          {item.originalPrice !== null && (
-            <span className="text-xs text-zinc-400 line-through">
-              ${item.originalPrice.toFixed(2)}
-            </span>
-          )}
-          {(item.prePriceText || item.saleStory) && (
-            <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-              {[item.prePriceText, item.saleStory].filter(Boolean).join(" · ")}
-            </span>
+        {/* Price + Multi-buy / Sale story + Optional Track Price */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-2">
+            {item.currentPrice !== null && (
+              <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                ${item.currentPrice.toFixed(2)}
+              </span>
+            )}
+            {item.originalPrice !== null && (
+              <span className="text-xs text-zinc-400 line-through">
+                ${item.originalPrice.toFixed(2)}
+              </span>
+            )}
+            {(item.prePriceText || item.saleStory) && (
+              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                {[item.prePriceText, item.saleStory].filter(Boolean).join(" · ")}
+              </span>
+            )}
+          </div>
+
+          {onTrackPrice && item.currentPrice !== null && (
+            <button
+              type="button"
+              onClick={() => onTrackPrice(item)}
+              className="text-[11px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              Track Price
+            </button>
           )}
         </div>
       </div>

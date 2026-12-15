@@ -244,6 +244,41 @@ export interface FlyerResponse {
   items: FlyerItemDTO[];
 }
 
+export interface PriceWatchDTO {
+  id: string;
+  productName: string;
+  query: string;
+  productUrl: string | null;
+  targetPrice: number;
+  lastSeenPrice: number | null;
+  region: Region;
+  lastCheckedAt: string | null;
+  createdAt: string;
+}
+
+export type LoyaltyBarcodeFormat = "CODE128" | "EAN13" | "QR";
+
+export interface LoyaltyCardItem {
+  id: string;
+  label: string;
+  cardNumber: string;
+  barcodeFormat: LoyaltyBarcodeFormat;
+  accentColor: string;
+}
+
+export interface ClippedFlyerItem {
+  item: FlyerItemDTO;
+  used: boolean;
+  clippedAt: number;
+}
+
+export interface SavingsEntry {
+  id: string;
+  amount: number;
+  label: string;
+  createdAt: number;
+}
+
 export interface SyncSummary {
   triggerType: "cron" | "manual";
   itemsFetched: number;
@@ -251,6 +286,13 @@ export interface SyncSummary {
   codesUpdated: number;
   archivedExpired: number;
   watchlistMatches: Array<{ keyword: string; couponCode: string; title: string }>;
+  priceDropHits?: Array<{
+    watchId: string;
+    productName: string;
+    targetPrice: number;
+    foundPrice: number;
+    merchant: string;
+  }>;
   sources: Array<{
     name: string;
     fetched: number;

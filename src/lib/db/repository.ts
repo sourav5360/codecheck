@@ -18,6 +18,7 @@ import {
   type ExtractedOffer,
   type FailureReason,
   type OfferType,
+  type PriceWatchDTO,
   type RawFeedItem,
   type Region,
   type SourceName,
@@ -53,6 +54,7 @@ interface MemoryState {
     createdAt: string;
   }>;
   watchlists: WatchlistDTO[];
+  priceWatches: PriceWatchDTO[];
   productSearchCache: Map<
     string,
     { provider: string; resultsJson: string; expiresAt: number }
@@ -213,6 +215,7 @@ function getMemoryState(): MemoryState {
     ],
     verificationLogs: [],
     watchlists: [],
+    priceWatches: [],
     productSearchCache: new Map(),
     flyerCache: new Map(),
     pushSubscriptions: [],
@@ -1352,6 +1355,40 @@ export async function runMultiSourceSync(
     }
   }
 
+  // Check up to 5 active price_watches against free Flipp local flyer searches
+  const priceDropHits: NonNullable<SyncSummary["priceDropHits"]> = [];
+  const activeWatches = (await listPriceWatches()).slice(0, 5);
+  if (activeWatches.length > 0) {
+    const { searchLocalFlyers } = await import("../providers/flipp");
+    for (const watch of activeWatches) {
+      try {
+        const postal = watch.region === "US" ? "10001" : "M5V3A8";
+        const flyerRes = await searchLocalFlyers({
+          postalCode: postal,
+          query: watch.query,
+        });
+        const lowest = flyerRes.items
+          .filter((i) => typeof i.currentPrice === "number")
+          .sort((a, b) => (a.currentPrice ?? 999999) - (b.currentPrice ?? 999999))[0];
+
+        if (lowest && lowest.currentPrice !== null) {
+          await updatePriceWatchCheck(watch.id, lowest.currentPrice);
+          if (lowest.currentPrice <= watch.targetPrice) {
+            priceDropHits.push({
+              watchId: watch.id,
+              productName: watch.productName,
+              targetPrice: watch.targetPrice,
+              foundPrice: lowest.currentPrice,
+              merchant: lowest.merchant,
+            });
+          }
+        }
+      } catch {
+        // Never block sync on individual watch check
+      }
+    }
+  }
+
   const archivedExpired = await archiveExpiredCoupons();
   const now = new Date();
   const runStatus = hadError ? "partial" : "success";
@@ -1389,6 +1426,7 @@ export async function runMultiSourceSync(
     codesUpdated: totalUpdated,
     archivedExpired,
     watchlistMatches,
+    priceDropHits,
     sources: sourceSummaries,
     lastSyncAt: now.toISOString(),
   };
@@ -1698,4 +1736,125 @@ export async function setCachedFlyer(input: {
     resultsJson: input.resultsJson,
     expiresAt: expiresAt.getTime(),
   });
+}
+
+export async function listPriceWatches(): Promise<PriceWatchDTO[]> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      const rows = await prisma.priceWatch.findMany({
+        orderBy: { createdAt: "desc" },
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        productName: r.productName,
+        query: r.query,
+        productUrl: r.productUrl,
+        targetPrice: r.targetPrice,
+        lastSeenPrice: r.lastSeenPrice,
+        region: normalizeRegion(r.region),
+        lastCheckedAt: r.lastCheckedAt ? r.lastCheckedAt.toISOString() : null,
+        createdAt: r.createdAt.toISOString(),
+      }));
+    } catch {
+      // Fall back to memory
+    }
+  }
+  return [...getMemoryState().priceWatches];
+}
+
+export async function addPriceWatch(input: {
+  productName: string;
+  query: string;
+  productUrl?: string | null;
+  targetPrice: number;
+  lastSeenPrice?: number | null;
+  region: Region;
+}): Promise<PriceWatchDTO> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      const created = await prisma.priceWatch.create({
+        data: {
+          productName: input.productName,
+          query: input.query,
+          productUrl: input.productUrl ?? null,
+          targetPrice: input.targetPrice,
+          lastSeenPrice: input.lastSeenPrice ?? null,
+          region: input.region,
+        },
+      });
+      return {
+        id: created.id,
+        productName: created.productName,
+        query: created.query,
+        productUrl: created.productUrl,
+        targetPrice: created.targetPrice,
+        lastSeenPrice: created.lastSeenPrice,
+        region: normalizeRegion(created.region),
+        lastCheckedAt: created.lastCheckedAt
+          ? created.lastCheckedAt.toISOString()
+          : null,
+        createdAt: created.createdAt.toISOString(),
+      };
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const entry: PriceWatchDTO = {
+    id: `pw_${Date.now()}`,
+    productName: input.productName,
+    query: input.query,
+    productUrl: input.productUrl ?? null,
+    targetPrice: input.targetPrice,
+    lastSeenPrice: input.lastSeenPrice ?? null,
+    region: input.region,
+    lastCheckedAt: null,
+    createdAt: new Date().toISOString(),
+  };
+  mem.priceWatches.unshift(entry);
+  return entry;
+}
+
+export async function removePriceWatch(id: string): Promise<boolean> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      await prisma.priceWatch.delete({ where: { id } });
+      return true;
+    } catch {
+      // Fall back to memory
+    }
+  }
+  const mem = getMemoryState();
+  const before = mem.priceWatches.length;
+  mem.priceWatches = mem.priceWatches.filter((w) => w.id !== id);
+  return mem.priceWatches.length < before;
+}
+
+async function updatePriceWatchCheck(
+  id: string,
+  lastSeenPrice: number
+): Promise<void> {
+  const now = new Date();
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      await prisma.priceWatch.update({
+        where: { id },
+        data: { lastSeenPrice, lastCheckedAt: now },
+      });
+      return;
+    } catch {
+      // fall back to memory
+    }
+  }
+  const mem = getMemoryState();
+  const target = mem.priceWatches.find((w) => w.id === id);
+  if (target) {
+    target.lastSeenPrice = lastSeenPrice;
+    target.lastCheckedAt = now.toISOString();
+  }
 }

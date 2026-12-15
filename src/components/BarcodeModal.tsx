@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { X } from "lucide-react";
+import type { LoyaltyBarcodeFormat } from "@/lib/types";
 
 interface BarcodeModalProps {
   open: boolean;
   code: string;
   storeName: string;
   title: string;
+  barcodeFormat?: LoyaltyBarcodeFormat | "BOTH";
   onClose: () => void;
 }
 
@@ -18,38 +20,62 @@ export function BarcodeModal({
   code,
   storeName,
   title,
+  barcodeFormat = "BOTH",
   onClose,
 }: BarcodeModalProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
 
+  const showLinear = barcodeFormat !== "QR";
+  const showQr = barcodeFormat === "QR" || barcodeFormat === "BOTH";
+
   useEffect(() => {
     if (!open || !code) return;
 
-    if (svgRef.current) {
+    if (showLinear && svgRef.current) {
+      const fmt =
+        barcodeFormat === "EAN13" && /^\d{12,13}$/.test(code)
+          ? "EAN13"
+          : "CODE128";
       try {
         JsBarcode(svgRef.current, code, {
-          format: "CODE128",
+          format: fmt,
           lineColor: "#000000",
           background: "#ffffff",
           width: 2,
-          height: 68,
+          height: 76,
           displayValue: false,
           margin: 8,
         });
       } catch {
-        // Fallback if code contains unsupported characters
+        try {
+          JsBarcode(svgRef.current, code, {
+            format: "CODE128",
+            lineColor: "#000000",
+            background: "#ffffff",
+            width: 2,
+            height: 76,
+            displayValue: false,
+            margin: 8,
+          });
+        } catch {
+          // ignore
+        }
       }
     }
 
-    QRCode.toDataURL(code, {
-      width: 168,
-      margin: 1,
-      color: { dark: "#000000", light: "#ffffff" },
-    })
-      .then((url) => setQrDataUrl(url))
-      .catch(() => setQrDataUrl(null));
-  }, [open, code]);
+    if (showQr) {
+      QRCode.toDataURL(code, {
+        width: barcodeFormat === "QR" ? 220 : 168,
+        margin: 1,
+        color: { dark: "#000000", light: "#ffffff" },
+      })
+        .then((url) => setQrDataUrl(url))
+        .catch(() => setQrDataUrl(null));
+    } else {
+      setQrDataUrl(null);
+    }
+  }, [open, code, barcodeFormat, showLinear, showQr]);
 
   if (!open) return null;
 
@@ -58,7 +84,7 @@ export function BarcodeModal({
       role="dialog"
       aria-modal="true"
       aria-label={`In-store barcode for ${code}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       {/* Always high-contrast pure white card for reliable optical scanning */}
@@ -85,28 +111,40 @@ export function BarcodeModal({
           </button>
         </div>
 
-        {/* Code 128 Barcode */}
-        <div className="mt-4 flex flex-col items-center rounded-2xl border border-zinc-200 bg-white p-3">
-          <svg ref={svgRef} className="max-w-full" />
-          <p className="mt-1 font-mono text-xl font-extrabold tracking-[0.18em] text-black">
-            {code}
-          </p>
-        </div>
+        {/* Linear Barcode (Code 128 / EAN-13) */}
+        {showLinear && (
+          <div className="mt-4 flex flex-col items-center rounded-2xl border border-zinc-200 bg-white p-3">
+            <svg ref={svgRef} className="max-w-full" />
+            <p className="mt-1 font-mono text-xl font-extrabold tracking-[0.16em] text-black">
+              {code}
+            </p>
+          </div>
+        )}
 
         {/* QR Code */}
-        {qrDataUrl && (
+        {showQr && qrDataUrl && (
           <div className="mt-3 flex flex-col items-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={qrDataUrl}
               alt={`QR code for ${code}`}
-              className="h-36 w-36 rounded-xl border border-zinc-200 bg-white p-1"
+              className={
+                barcodeFormat === "QR"
+                  ? "h-52 w-52 rounded-xl border border-zinc-200 bg-white p-2"
+                  : "h-36 w-36 rounded-xl border border-zinc-200 bg-white p-1"
+              }
             />
-            <p className="mt-2 text-[11px] text-zinc-500">
-              Show this screen to the cashier · Works offline
-            </p>
+            {barcodeFormat === "QR" && (
+              <p className="mt-2 font-mono text-lg font-extrabold tracking-[0.14em] text-black">
+                {code}
+              </p>
+            )}
           </div>
         )}
+
+        <p className="mt-3 text-center text-[11px] text-zinc-500">
+          Show this screen to the cashier · Works offline
+        </p>
       </div>
     </div>
   );

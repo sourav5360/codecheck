@@ -8,7 +8,15 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import type { CouponDTO, FailureReason, Region } from "@/lib/types";
+import type {
+  ClippedFlyerItem,
+  CouponDTO,
+  FailureReason,
+  FlyerItemDTO,
+  LoyaltyCardItem,
+  Region,
+  SavingsEntry,
+} from "@/lib/types";
 
 export interface CopiedCouponSession {
   couponId: string;
@@ -33,6 +41,17 @@ interface AppContextValue {
   pinnedStoreDomains: string[];
   togglePinnedStore: (domain: string) => void;
   isStorePinned: (domain: string) => boolean;
+  clippedFlyers: ClippedFlyerItem[];
+  toggleClipFlyer: (item: FlyerItemDTO) => void;
+  isFlyerClipped: (id: string) => boolean;
+  toggleClipUsed: (id: string) => void;
+  clearExpiredClips: () => void;
+  loyaltyCards: LoyaltyCardItem[];
+  saveLoyaltyCard: (card: Omit<LoyaltyCardItem, "id"> & { id?: string }) => void;
+  deleteLoyaltyCard: (id: string) => void;
+  savedThisMonth: number;
+  savedAllTime: number;
+  recordSavings: (amount: number, label: string) => void;
   isCouponTried: (couponId: string) => boolean;
   lastCopied: CopiedCouponSession | null;
   showReturnPrompt: boolean;
@@ -61,6 +80,9 @@ const STORAGE_KEYS = {
   theme: "codecheck:theme",
   savedCoupons: "codecheck:saved_coupons",
   pinnedStores: "codecheck:pinned_stores",
+  clippedFlyers: "codecheck:clipped_flyers",
+  loyaltyCards: "codecheck:loyalty_cards",
+  savingsLog: "codecheck:savings_log",
   lastCopied: "codecheck:last_copied",
   triedMap: "codecheck:tried_map",
 };
@@ -71,6 +93,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [savedCouponIds, setSavedCouponIds] = useState<string[]>([]);
   const [pinnedStoreDomains, setPinnedStoreDomains] = useState<string[]>([]);
+  const [clippedFlyers, setClippedFlyers] = useState<ClippedFlyerItem[]>([]);
+  const [loyaltyCards, setLoyaltyCards] = useState<LoyaltyCardItem[]>([]);
+  const [savingsLog, setSavingsLog] = useState<SavingsEntry[]>([]);
   const [triedMap, setTriedMap] = useState<Record<string, number>>({});
   const [lastCopied, setLastCopied] = useState<CopiedCouponSession | null>(null);
   const [showReturnPrompt, setShowReturnPrompt] = useState(false);
@@ -116,6 +141,24 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       if (rawPinned) {
         const parsed = JSON.parse(rawPinned);
         if (Array.isArray(parsed)) setPinnedStoreDomains(parsed);
+      }
+
+      const rawClips = localStorage.getItem(STORAGE_KEYS.clippedFlyers);
+      if (rawClips) {
+        const parsed = JSON.parse(rawClips);
+        if (Array.isArray(parsed)) setClippedFlyers(parsed);
+      }
+
+      const rawCards = localStorage.getItem(STORAGE_KEYS.loyaltyCards);
+      if (rawCards) {
+        const parsed = JSON.parse(rawCards);
+        if (Array.isArray(parsed)) setLoyaltyCards(parsed);
+      }
+
+      const rawSavings = localStorage.getItem(STORAGE_KEYS.savingsLog);
+      if (rawSavings) {
+        const parsed = JSON.parse(rawSavings);
+        if (Array.isArray(parsed)) setSavingsLog(parsed);
       }
 
       const rawTried = sessionStorage.getItem(STORAGE_KEYS.triedMap);
@@ -245,6 +288,124 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
+
+  const toggleClipFlyer = useCallback((item: FlyerItemDTO) => {
+    setClippedFlyers((prev) => {
+      const exists = prev.some((c) => c.item.id === item.id);
+      const next = exists
+        ? prev.filter((c) => c.item.id !== item.id)
+        : [{ item, used: false, clippedAt: Date.now() }, ...prev];
+      try {
+        localStorage.setItem(STORAGE_KEYS.clippedFlyers, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleClipUsed = useCallback((id: string) => {
+    setClippedFlyers((prev) => {
+      const next = prev.map((c) =>
+        c.item.id === id ? { ...c, used: !c.used } : c
+      );
+      try {
+        localStorage.setItem(STORAGE_KEYS.clippedFlyers, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const clearExpiredClips = useCallback(() => {
+    const now = Date.now();
+    setClippedFlyers((prev) => {
+      const next = prev.filter((c) => {
+        if (!c.item.validTo) return true;
+        const ts = new Date(c.item.validTo).getTime();
+        return Number.isNaN(ts) || ts > now;
+      });
+      try {
+        localStorage.setItem(STORAGE_KEYS.clippedFlyers, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const saveLoyaltyCard = useCallback(
+    (card: Omit<LoyaltyCardItem, "id"> & { id?: string }) => {
+      setLoyaltyCards((prev) => {
+        const id = card.id ?? `card_${Date.now()}`;
+        const nextCard: LoyaltyCardItem = {
+          id,
+          label: card.label.trim(),
+          cardNumber: card.cardNumber.trim(),
+          barcodeFormat: card.barcodeFormat,
+          accentColor: card.accentColor,
+        };
+        const exists = prev.some((c) => c.id === id);
+        const next = exists
+          ? prev.map((c) => (c.id === id ? nextCard : c))
+          : [nextCard, ...prev];
+        try {
+          localStorage.setItem(STORAGE_KEYS.loyaltyCards, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const deleteLoyaltyCard = useCallback((id: string) => {
+    setLoyaltyCards((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      try {
+        localStorage.setItem(STORAGE_KEYS.loyaltyCards, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const recordSavings = useCallback((amount: number, label: string) => {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    setSavingsLog((prev) => {
+      const entry: SavingsEntry = {
+        id: `sav_${Date.now()}`,
+        amount: Math.round(amount * 100) / 100,
+        label,
+        createdAt: Date.now(),
+      };
+      const next = [entry, ...prev];
+      try {
+        localStorage.setItem(STORAGE_KEYS.savingsLog, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const { savedThisMonth, savedAllTime } = useMemo(() => {
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    let monthTotal = 0;
+    let allTotal = 0;
+    for (const entry of savingsLog) {
+      allTotal += entry.amount;
+      if (entry.createdAt >= monthStart) monthTotal += entry.amount;
+    }
+    return {
+      savedThisMonth: Math.round(monthTotal * 100) / 100,
+      savedAllTime: Math.round(allTotal * 100) / 100,
+    };
+  }, [savingsLog]);
 
   const registerCopy = useCallback(
     (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => {
@@ -380,6 +541,17 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       pinnedStoreDomains,
       togglePinnedStore,
       isStorePinned: (domain) => pinnedStoreDomains.includes(domain.toLowerCase()),
+      clippedFlyers,
+      toggleClipFlyer,
+      isFlyerClipped: (id) => clippedFlyers.some((c) => c.item.id === id),
+      toggleClipUsed,
+      clearExpiredClips,
+      loyaltyCards,
+      saveLoyaltyCard,
+      deleteLoyaltyCard,
+      savedThisMonth,
+      savedAllTime,
+      recordSavings,
       isCouponTried,
       lastCopied,
       showReturnPrompt,
@@ -404,6 +576,16 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       toggleSavedCoupon,
       pinnedStoreDomains,
       togglePinnedStore,
+      clippedFlyers,
+      toggleClipFlyer,
+      toggleClipUsed,
+      clearExpiredClips,
+      loyaltyCards,
+      saveLoyaltyCard,
+      deleteLoyaltyCard,
+      savedThisMonth,
+      savedAllTime,
+      recordSavings,
       isCouponTried,
       lastCopied,
       showReturnPrompt,

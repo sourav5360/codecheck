@@ -139,3 +139,17 @@ CREATE TABLE IF NOT EXISTS flyer_cache (
 );
 
 CREATE INDEX IF NOT EXISTS idx_flyer_cache_expires ON flyer_cache(expires_at);
+
+CREATE TABLE IF NOT EXISTS price_watches (
+  id TEXT PRIMARY KEY,
+  product_name TEXT NOT NULL,
+  query TEXT NOT NULL,
+  product_url TEXT,
+  target_price DOUBLE PRECISION NOT NULL,
+  last_seen_price DOUBLE PRECISION,
+  region TEXT NOT NULL DEFAULT 'CA',
+  last_checked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_watches_created ON price_watches(created_at DESC);

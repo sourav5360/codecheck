@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import {
+  BellPlus,
   Check,
   ChevronDown,
   ChevronUp,
@@ -17,6 +18,7 @@ import {
   Tag,
 } from "lucide-react";
 import type {
+  FlyerItemDTO,
   FlyerResponse,
   ProductComparisonItem,
   ProductSearchResponse,
@@ -25,6 +27,7 @@ import { cn, getPriceHistoryLinks } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { FlyerItemCard } from "./FlyerItemCard";
+import { UnitPriceModal } from "./UnitPriceModal";
 
 const QUICK_SEARCHES = [
   "chicken",
@@ -34,7 +37,17 @@ const QUICK_SEARCHES = [
   "iPhone",
 ];
 
-function CompareResultCard({ item }: { item: ProductComparisonItem }) {
+function CompareResultCard({
+  item,
+  onTrackPrice,
+}: {
+  item: ProductComparisonItem;
+  onTrackPrice: (target: {
+    productName: string;
+    productUrl: string | null;
+    currentPrice: number;
+  }) => void;
+}) {
   const { registerCopy } = useApp();
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -206,6 +219,22 @@ function CompareResultCard({ item }: { item: ProductComparisonItem }) {
           </span>
         )}
 
+        <button
+          type="button"
+          onClick={() =>
+            onTrackPrice({
+              productName: item.title,
+              productUrl: item.productUrl,
+              currentPrice: item.estimatedNetPrice,
+            })
+          }
+          title="Track target price drop"
+          aria-label="Track price drop"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
+        >
+          <BellPlus className="h-4 w-4" />
+        </button>
+
         <a
           href={item.productUrl}
           target="_blank"
@@ -288,6 +317,41 @@ export function CompareView() {
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [onlineData, setOnlineData] = useState<ProductSearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unitCalcOpen, setUnitCalcOpen] = useState(false);
+  const [trackTarget, setTrackTarget] = useState<{
+    productName: string;
+    productUrl: string | null;
+    currentPrice: number;
+  } | null>(null);
+  const [targetPriceInput, setTargetPriceInput] = useState("");
+  const [trackSuccess, setTrackSuccess] = useState<string | null>(null);
+
+  const handleSavePriceWatch = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!trackTarget) return;
+    const price = Number.parseFloat(targetPriceInput);
+    if (Number.isNaN(price) || price <= 0) return;
+
+    const res = await fetch("/api/price-watches", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productName: trackTarget.productName,
+        query: query.trim() || trackTarget.productName.slice(0, 50),
+        productUrl: trackTarget.productUrl,
+        targetPrice: price,
+        lastSeenPrice: trackTarget.currentPrice,
+        region,
+      }),
+    });
+
+    if (res.ok) {
+      setTrackSuccess(`Tracking "${trackTarget.productName.slice(0, 32)}" below $${price.toFixed(2)}`);
+      setTrackTarget(null);
+      setTargetPriceInput("");
+      setTimeout(() => setTrackSuccess(null), 3500);
+    }
+  };
 
   const runFlyerSearch = async (searchText: string) => {
     const clean = searchText.trim();
@@ -371,15 +435,76 @@ export function CompareView() {
       <TopBar />
 
       <main className="mx-auto max-w-3xl px-3.5 pt-4">
-        <div className="mb-3">
-          <h1 className="flex items-center gap-2 text-base font-bold text-zinc-950 dark:text-zinc-50">
-            <Scale className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Unified Price Compare
-          </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Searches free local weekly flyers ({postalCode}) first; check online stores + promo codes on demand.
-          </p>
+        <div className="mb-3 flex items-start justify-between gap-2">
+          <div>
+            <h1 className="flex items-center gap-2 text-base font-bold text-zinc-950 dark:text-zinc-50">
+              <Scale className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              Unified Price Compare
+            </h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Searches free local weekly flyers ({postalCode}) first; check online stores + promo codes on demand.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUnitCalcOpen(true)}
+            title="Unit-Price Calculator"
+            aria-label="Open Unit-Price Calculator"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+          >
+            <Scale className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden sm:inline">Unit Price</span>
+          </button>
         </div>
+
+        {trackSuccess && (
+          <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+            {trackSuccess}
+          </div>
+        )}
+
+        {trackTarget && (
+          <form
+            onSubmit={handleSavePriceWatch}
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300 bg-emerald-50/70 p-3 dark:border-emerald-800 dark:bg-emerald-950/40"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                Track: {trackTarget.productName}
+              </p>
+              <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                Current: ${trackTarget.currentPrice.toFixed(2)} · Notify when at or below:
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0.01"
+                step="any"
+                required
+                autoFocus
+                value={targetPriceInput}
+                onChange={(e) => setTargetPriceInput(e.target.value)}
+                placeholder={(trackTarget.currentPrice * 0.85).toFixed(2)}
+                className="h-8 w-24 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-semibold text-zinc-950 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+              />
+              <button
+                type="submit"
+                className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                Watch
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrackTarget(null)}
+                className="px-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:text-zinc-400"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Search Form */}
         <form onSubmit={handleSubmit} className="space-y-2.5">
@@ -530,7 +655,21 @@ export function CompareView() {
                 </button>
               </div>
             ) : (
-              flyerData.items.map((item) => <FlyerItemCard key={item.id} item={item} />)
+              flyerData.items.map((item) => (
+                <FlyerItemCard
+                  key={item.id}
+                  item={item}
+                  onTrackPrice={(fi: FlyerItemDTO) => {
+                    if (fi.currentPrice === null) return;
+                    setTrackTarget({
+                      productName: fi.name,
+                      productUrl: null,
+                      currentPrice: fi.currentPrice,
+                    });
+                    setTargetPriceInput((fi.currentPrice * 0.85).toFixed(2));
+                  }}
+                />
+              ))
             )}
           </section>
         )}
@@ -567,11 +706,22 @@ export function CompareView() {
                 No matching online listings found. Try disabling &quot;On Sale Only&quot;.
               </div>
             ) : (
-              onlineData.results.map((item) => <CompareResultCard key={item.id} item={item} />)
+              onlineData.results.map((item) => (
+                <CompareResultCard
+                  key={item.id}
+                  item={item}
+                  onTrackPrice={(target) => {
+                    setTrackTarget(target);
+                    setTargetPriceInput((target.currentPrice * 0.85).toFixed(2));
+                  }}
+                />
+              ))
             )}
           </section>
         )}
       </main>
+
+      <UnitPriceModal open={unitCalcOpen} onClose={() => setUnitCalcOpen(false)} />
     </>
   );
 }

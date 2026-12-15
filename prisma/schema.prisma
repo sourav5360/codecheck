@@ -167,3 +167,18 @@ model FlyerCache {
   @@index([expiresAt])
   @@map("flyer_cache")
 }
+
+model PriceWatch {
+  id            String    @id @default(cuid())
+  productName   String    @map("product_name")
+  query         String
+  productUrl    String?   @map("product_url")
+  targetPrice   Float     @map("target_price")
+  lastSeenPrice Float?    @map("last_seen_price")
+  region        String    @default("CA")
+  lastCheckedAt DateTime? @map("last_checked_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("price_watches")
+}
