@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Send } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Send, Sparkles } from "lucide-react";
 import {
   CATEGORIES_LIST,
   type DiscountType,
@@ -26,11 +26,52 @@ export default function SubmitPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [rawPasteText, setRawPasteText] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [parseFeedback, setParseFeedback] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{
     code: string;
     storeName: string;
     storeSlug: string;
   } | null>(null);
+
+  const handleAutoFill = async () => {
+    if (!rawPasteText.trim()) return;
+    setParsing(true);
+    setParseFeedback(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/parse-text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: rawPasteText }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setParseFeedback(data.error ?? "Couldn't extract a code from that text.");
+        return;
+      }
+      const ex = data.extracted;
+      if (ex.storeName) setStoreName(ex.storeName);
+      if (ex.storeUrl) setStoreUrl(ex.storeUrl);
+      if (ex.categorySlug) setCategorySlug(ex.categorySlug);
+      if (ex.region) setRegion(ex.region);
+      if (ex.code) setCode(ex.code);
+      if (ex.title) setTitle(ex.title);
+      if (ex.discountType) setDiscountType(ex.discountType);
+      if (ex.discountValue != null) setDiscountValue(String(ex.discountValue));
+      if (ex.maxDiscount != null) setMaxDiscount(String(ex.maxDiscount));
+      if (ex.minSpend != null) setMinSpend(String(ex.minSpend));
+      if (ex.endDate) setEndDate(ex.endDate);
+      if (ex.terms) setTerms(ex.terms);
+      setParseFeedback("Auto-filled fields below — review and tap Save!");
+    } catch {
+      setParseFeedback("Network error while parsing text.");
+    } finally {
+      setParsing(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,6 +142,52 @@ export default function SubmitPage() {
             Add personal, newsletter, or email promo codes directly into CodeCheck so they&apos;re ready before checkout.
           </p>
         </div>
+
+        {/* Collapsible Paste Email or Text Auto-Fill Box */}
+        <section className="mb-4 rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/90">
+          <button
+            type="button"
+            onClick={() => setShowPasteBox((v) => !v)}
+            aria-expanded={showPasteBox}
+            className="flex w-full items-center justify-between px-4 py-3 text-left"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              Paste Email or Text (Auto-Fill)
+            </span>
+            {showPasteBox ? (
+              <ChevronUp className="h-4 w-4 text-zinc-500" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-zinc-500" />
+            )}
+          </button>
+
+          {showPasteBox && (
+            <div className="space-y-2.5 border-t border-zinc-100 px-4 py-3 dark:border-zinc-800">
+              <textarea
+                rows={4}
+                value={rawPasteText}
+                onChange={(e) => setRawPasteText(e.target.value)}
+                placeholder="Paste a promo email or SMS (e.g. 'Best Buy Canada: Use code AUDIO20 for 20% off orders $75+ until Dec 31, 2026')"
+                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {parseFeedback ?? "Extracts Store, Code, Discount, Min. Spend & Expiry"}
+                </span>
+                <button
+                  type="button"
+                  disabled={parsing || !rawPasteText.trim()}
+                  onClick={handleAutoFill}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-950 px-3 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {parsing ? "Parsing…" : "Auto-Fill"}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
 
         {submitted && (
           <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">

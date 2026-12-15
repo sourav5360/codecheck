@@ -24,6 +24,7 @@ import {
   type StoreDTO,
   type SyncRunDTO,
   type SyncSummary,
+  type WatchlistDTO,
 } from "../types";
 import {
   computeSuccessRate,
@@ -51,14 +52,16 @@ interface MemoryState {
     failureReason: FailureReason | null;
     createdAt: string;
   }>;
+  watchlists: WatchlistDTO[];
   pushSubscriptions: Array<{
     id: string;
     endpoint: string;
     p256dh: string;
     auth: string;
-    couponId: string;
-    notifyAt: string;
+    couponId: string | null;
+    notifyAt: string | null;
     sentAt: string | null;
+    isWatchlistSubscriber: boolean;
   }>;
 }
 
@@ -203,6 +206,7 @@ function getMemoryState(): MemoryState {
       },
     ],
     verificationLogs: [],
+    watchlists: [],
     pushSubscriptions: [],
   };
 
@@ -1283,6 +1287,7 @@ export async function runMultiSourceSync(
   let totalAdded = 0;
   let totalUpdated = 0;
   let hadError = false;
+  const newlyExtractedOffers: ExtractedOffer[] = [];
 
   for (const provider of providers) {
     try {
@@ -1294,6 +1299,10 @@ export async function runMultiSourceSync(
 
       const { added, updated } = await upsertExtractedOffers(extracted);
       await markGuidsProcessed(unseenItems);
+
+      if (added > 0) {
+        newlyExtractedOffers.push(...extracted);
+      }
 
       totalFetched += rawItems.length;
       totalAdded += added;
@@ -1311,6 +1320,23 @@ export async function runMultiSourceSync(
         added: 0,
         error: err instanceof Error ? err.message : "Fetch failed",
       });
+    }
+  }
+
+  // Match newly inserted coupons against active keyword watchlists (case-insensitive)
+  const activeWatchlists = await listWatchlists();
+  const watchlistMatches: SyncSummary["watchlistMatches"] = [];
+  for (const wl of activeWatchlists) {
+    const kw = wl.keyword.toLowerCase();
+    for (const offer of newlyExtractedOffers) {
+      const hay = `${offer.store_name} ${offer.title} ${offer.product_name ?? ""} ${offer.code}`.toLowerCase();
+      if (hay.includes(kw)) {
+        watchlistMatches.push({
+          keyword: wl.keyword,
+          couponCode: offer.code,
+          title: `${offer.store_name}: ${offer.title}`,
+        });
+      }
     }
   }
 
@@ -1350,45 +1376,146 @@ export async function runMultiSourceSync(
     codesAdded: totalAdded,
     codesUpdated: totalUpdated,
     archivedExpired,
+    watchlistMatches,
     sources: sourceSummaries,
     lastSyncAt: now.toISOString(),
   };
+}
+
+export async function listWatchlists(): Promise<WatchlistDTO[]> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      const rows = await prisma.watchlist.findMany({ orderBy: { createdAt: "desc" } });
+      return rows.map((r) => ({
+        id: r.id,
+        keyword: r.keyword,
+        region: normalizeRegion(r.region),
+        createdAt: r.createdAt.toISOString(),
+      }));
+    } catch {
+      // Fall back to memory
+    }
+  }
+  return [...getMemoryState().watchlists];
+}
+
+export async function addWatchlist(
+  keyword: string,
+  region: Region = "Global"
+): Promise<WatchlistDTO> {
+  const clean = keyword.trim();
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      const existing = await prisma.watchlist.findFirst({
+        where: { keyword: { equals: clean, mode: "insensitive" } },
+      });
+      if (existing) {
+        return {
+          id: existing.id,
+          keyword: existing.keyword,
+          region: normalizeRegion(existing.region),
+          createdAt: existing.createdAt.toISOString(),
+        };
+      }
+      const created = await prisma.watchlist.create({
+        data: { keyword: clean, region },
+      });
+      return {
+        id: created.id,
+        keyword: created.keyword,
+        region: normalizeRegion(created.region),
+        createdAt: created.createdAt.toISOString(),
+      };
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const existing = mem.watchlists.find(
+    (w) => w.keyword.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) return existing;
+
+  const entry: WatchlistDTO = {
+    id: `wl_${Date.now()}`,
+    keyword: clean,
+    region,
+    createdAt: new Date().toISOString(),
+  };
+  mem.watchlists.unshift(entry);
+  return entry;
+}
+
+export async function removeWatchlist(id: string): Promise<boolean> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      await prisma.watchlist.delete({ where: { id } });
+      return true;
+    } catch {
+      // Fall back to memory
+    }
+  }
+  const mem = getMemoryState();
+  const before = mem.watchlists.length;
+  mem.watchlists = mem.watchlists.filter((w) => w.id !== id);
+  return mem.watchlists.length < before;
 }
 
 export async function savePushSubscription(input: {
   endpoint: string;
   p256dh: string;
   auth: string;
-  couponId: string;
-  notifyAt: string;
-}): Promise<{ id: string; notifyAt: string }> {
+  couponId?: string | null;
+  notifyAt?: string | null;
+  isWatchlistSubscriber?: boolean;
+}): Promise<{ id: string; notifyAt: string | null }> {
   const prisma = getPrismaClient();
   if (prisma) {
     try {
-      const sub = await prisma.pushSubscription.upsert({
-        where: {
-          push_sub_endpoint_coupon_key: {
-            endpoint: input.endpoint,
-            couponId: input.couponId,
+      if (input.couponId) {
+        const sub = await prisma.pushSubscription.upsert({
+          where: {
+            push_sub_endpoint_coupon_key: {
+              endpoint: input.endpoint,
+              couponId: input.couponId,
+            },
           },
-        },
-        update: {
-          p256dh: input.p256dh,
-          auth: input.auth,
-          notifyAt: new Date(input.notifyAt),
-          sentAt: null,
-        },
-        create: {
+          update: {
+            p256dh: input.p256dh,
+            auth: input.auth,
+            notifyAt: input.notifyAt ? new Date(input.notifyAt) : null,
+            isWatchlistSubscriber: Boolean(input.isWatchlistSubscriber),
+            sentAt: null,
+          },
+          create: {
+            endpoint: input.endpoint,
+            p256dh: input.p256dh,
+            auth: input.auth,
+            couponId: input.couponId,
+            notifyAt: input.notifyAt ? new Date(input.notifyAt) : null,
+            isWatchlistSubscriber: Boolean(input.isWatchlistSubscriber),
+          },
+        });
+        return { id: sub.id, notifyAt: sub.notifyAt ? sub.notifyAt.toISOString() : null };
+      }
+
+      const created = await prisma.pushSubscription.create({
+        data: {
           endpoint: input.endpoint,
           p256dh: input.p256dh,
           auth: input.auth,
-          couponId: input.couponId,
-          notifyAt: new Date(input.notifyAt),
+          couponId: null,
+          notifyAt: null,
+          isWatchlistSubscriber: true,
         },
       });
-      return { id: sub.id, notifyAt: sub.notifyAt.toISOString() };
+      return { id: created.id, notifyAt: null };
     } catch {
-      // fall back to memory
+      // Fall back to memory
     }
   }
 
@@ -1399,9 +1526,10 @@ export async function savePushSubscription(input: {
     endpoint: input.endpoint,
     p256dh: input.p256dh,
     auth: input.auth,
-    couponId: input.couponId,
-    notifyAt: input.notifyAt,
+    couponId: input.couponId ?? null,
+    notifyAt: input.notifyAt ?? null,
     sentAt: null,
+    isWatchlistSubscriber: Boolean(input.isWatchlistSubscriber),
   });
-  return { id, notifyAt: input.notifyAt };
+  return { id, notifyAt: input.notifyAt ?? null };
 }

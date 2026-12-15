@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, Moon, RefreshCw, Search, Sun, X } from "lucide-react";
+import { Check, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
 import { useApp } from "./AppProviders";
 import type { Region } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
+import { BarcodeScannerModal } from "./BarcodeScannerModal";
 
 const REGIONS: Region[] = ["CA", "US", "Global"];
 
@@ -30,6 +32,7 @@ export function TopBar({
   showSearch = false,
 }: TopBarProps) {
   const pathname = usePathname();
+  const [scannerOpen, setScannerOpen] = useState(false);
   const {
     region,
     setRegion,
@@ -141,7 +144,7 @@ export function TopBar({
           </p>
         )}
 
-        {/* Sticky Search Bar */}
+        {/* Sticky Search Bar with Compact Barcode Scanner Icon */}
         {showSearch && onSearchChange && (
           <div className="relative mt-2.5">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -151,21 +154,40 @@ export function TopBar({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={searchPlaceholder}
               aria-label="Search coupons"
-              className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-9 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-emerald-500 dark:focus:bg-zinc-950"
+              className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-9 pr-16 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-emerald-500 dark:focus:bg-zinc-950"
             />
-            {searchQuery && (
+            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => onSearchChange("")}
+                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={() => onSearchChange("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                aria-label="Scan product barcode"
+                title="Scan barcode"
+                onClick={() => setScannerOpen(true)}
+                className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200/70 hover:text-emerald-600 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-emerald-400"
               >
-                <X className="h-3.5 w-3.5" />
+                <ScanBarcode className="h-4 w-4" />
               </button>
-            )}
+            </div>
           </div>
         )}
       </div>
+
+      {onSearchChange && (
+        <BarcodeScannerModal
+          open={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onDetected={(val) => onSearchChange(val)}
+        />
+      )}
     </header>
   );
 }

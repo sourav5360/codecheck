@@ -10,6 +10,7 @@ export type SourceName =
   | "dealnews"
   | "youtube"
   | "manual"
+  | "email"
   | "seed";
 
 export type CouponStatus =
@@ -163,12 +164,20 @@ export interface SyncRunDTO {
   createdAt: string;
 }
 
+export interface WatchlistDTO {
+  id: string;
+  keyword: string;
+  region: Region;
+  createdAt: string;
+}
+
 export interface SyncSummary {
   triggerType: "cron" | "manual";
   itemsFetched: number;
   codesAdded: number;
   codesUpdated: number;
   archivedExpired: number;
+  watchlistMatches: Array<{ keyword: string; couponCode: string; title: string }>;
   sources: Array<{
     name: string;
     fetched: number;

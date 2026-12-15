@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Barcode,
   Bookmark,
   Check,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  LineChart,
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
@@ -22,8 +24,10 @@ import {
   formatSourceLabel,
   getEligibilityPills,
   getExpiryDisplay,
+  getPriceHistoryLinks,
 } from "@/lib/utils";
 import { useApp } from "./AppProviders";
+import { BarcodeModal } from "./BarcodeModal";
 
 interface CouponCardProps {
   coupon: CouponDTO;
@@ -72,6 +76,8 @@ export function CouponCard({
 
   const [copied, setCopied] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [barcodeOpen, setBarcodeOpen] = useState(false);
+  const [lowvynCopied, setLowvynCopied] = useState(false);
   const [inlinePrompt, setInlinePrompt] = useState<"hidden" | "ask" | "reason" | "done">("hidden");
   const [voting, setVoting] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -145,6 +151,20 @@ export function CouponCard({
   const secondaryUrl = coupon.productUrl || coupon.store.storeUrl;
   const secondaryLabel = hasProductUrl ? "View Product" : "Open Store";
   const isDealOnly = coupon.offerType === "deal";
+  const { camelUrl, supportsLowvyn } = getPriceHistoryLinks(coupon.productUrl);
+
+  const handleLowvynCheck = async () => {
+    if (coupon.productUrl && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(coupon.productUrl);
+        setLowvynCopied(true);
+        setTimeout(() => setLowvynCopied(false), 2000);
+      } catch {
+        // ignore
+      }
+    }
+    window.open("https://lowvyn.com/check-deal", "_blank", "noopener,noreferrer");
+  };
 
   return (
     <article
@@ -335,6 +355,18 @@ export function CouponCard({
           </a>
         )}
 
+        {!isDealOnly && (
+          <button
+            type="button"
+            onClick={() => setBarcodeOpen(true)}
+            aria-label={`Show in-store barcode for ${coupon.code}`}
+            title="Show in-store barcode & QR"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <Barcode className="h-4 w-4" />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => toggleSavedCoupon(coupon.id)}
@@ -456,9 +488,48 @@ export function CouponCard({
                 <span className="font-medium">{formatSourceLabel(coupon.sourceName)}</span>
               )}
             </div>
+
+            {/* 1-Tap Price-History Checks (CamelCamelCamel & Lowvyn) */}
+            {(camelUrl || supportsLowvyn) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {camelUrl && (
+                  <a
+                    href={camelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-800 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:text-emerald-400"
+                  >
+                    <LineChart className="h-3 w-3" />
+                    Check Price History
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                )}
+                {supportsLowvyn && (
+                  <button
+                    type="button"
+                    onClick={handleLowvynCheck}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-800 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:border-emerald-800 dark:hover:text-emerald-400"
+                  >
+                    <LineChart className="h-3 w-3" />
+                    {lowvynCopied ? "Link Copied · Opening Lowvyn" : "Check Deal on Lowvyn"}
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {!isDealOnly && (
+        <BarcodeModal
+          open={barcodeOpen}
+          code={coupon.code}
+          storeName={coupon.store.name}
+          title={coupon.title}
+          onClose={() => setBarcodeOpen(false)}
+        />
+      )}
     </article>
   );
 }

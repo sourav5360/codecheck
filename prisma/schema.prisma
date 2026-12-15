@@ -53,7 +53,7 @@ model Coupon {
   productName    String?           @map("product_name")
   productUrl     String?           @map("product_url")
   productImageUrl String?          @map("product_image_url")
-  sourceName     String            @default("manual") @map("source_name") // "discountdb" | "rfd" | "dealnews" | "youtube" | "manual" | "seed"
+  sourceName     String            @default("manual") @map("source_name") // "discountdb" | "rfd" | "dealnews" | "youtube" | "manual" | "email" | "seed"
   sourceUrl      String?           @map("source_url")
   startDate      DateTime?         @map("start_date")
   endDate        DateTime?         @map("end_date")
@@ -113,18 +113,30 @@ model VerificationLog {
   @@map("verification_logs")
 }
 
-model PushSubscription {
-  id        String    @id @default(cuid())
-  endpoint  String
-  p256dh    String
-  auth      String
-  couponId  String    @map("coupon_id")
-  notifyAt  DateTime  @map("notify_at")
-  sentAt    DateTime? @map("sent_at")
+model Watchlist {
+  id        String   @id @default(cuid())
+  keyword   String
+  region    String   @default("Global")
+  createdAt DateTime @default(now()) @map("created_at")
 
-  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  @@index([keyword])
+  @@map("watchlists")
+}
+
+model PushSubscription {
+  id                    String    @id @default(cuid())
+  endpoint              String
+  p256dh                String
+  auth                  String
+  couponId              String?   @map("coupon_id")
+  notifyAt              DateTime? @map("notify_at")
+  sentAt                DateTime? @map("sent_at")
+  isWatchlistSubscriber Boolean   @default(false) @map("is_watchlist_subscriber")
+
+  coupon Coupon? @relation(fields: [couponId], references: [id], onDelete: Cascade)
 
   @@unique([endpoint, couponId], name: "push_sub_endpoint_coupon_key")
   @@index([notifyAt, sentAt])
+  @@index([isWatchlistSubscriber])
   @@map("push_subscriptions")
 }

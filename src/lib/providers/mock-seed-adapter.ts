@@ -212,7 +212,7 @@ const SEED_PRODUCT_META: Record<
   },
   ANKER25CA: {
     product_name: "Anker Nano II 65W GaN USB-C Charger",
-    product_url: "https://www.amazon.ca/s?k=anker+gan+charger",
+    product_url: "https://www.amazon.ca/dp/B08T5QN2TR",
     product_image_url: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=200&q=80",
   },
   "DEAL-BB-OLED": {
@@ -256,8 +256,8 @@ const SEED_PRODUCT_META: Record<
     product_image_url: "https://images.unsplash.com/photo-1588964895597-cfccd6e2dbf9?auto=format&fit=crop&w=200&q=80",
   },
   BREW15CA: {
-    product_name: "Kicking Horse & Lavazza Whole Bean Coffee",
-    product_url: "https://www.amazon.ca/s?k=kicking+horse+coffee",
+    product_name: "Kicking Horse Three Sisters Whole Bean Coffee",
+    product_url: "https://www.amazon.ca/dp/B0027Z6Y0A",
     product_image_url: "https://images.unsplash.com/photo-1511920170033-f8396924c348?auto=format&fit=crop&w=200&q=80",
   },
   EXTRA10WMTM: {

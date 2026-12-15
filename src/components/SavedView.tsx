@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, BellOff, Bookmark, ChevronRight, Pin } from "lucide-react";
-import type { CouponDTO, StoreDTO } from "@/lib/types";
+import { Bell, BellOff, Bookmark, ChevronRight, Pin, Plus, Radar, X } from "lucide-react";
+import type { CouponDTO, StoreDTO, WatchlistDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
@@ -12,6 +12,7 @@ import { CouponCard } from "./CouponCard";
 interface SavedViewProps {
   allCoupons: CouponDTO[];
   allStores: StoreDTO[];
+  initialWatchlists: WatchlistDTO[];
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -25,8 +26,13 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
-export function SavedView({ allCoupons, allStores }: SavedViewProps) {
+export function SavedView({
+  allCoupons,
+  allStores,
+  initialWatchlists,
+}: SavedViewProps) {
   const {
+    region,
     savedCouponIds,
     pinnedStoreDomains,
     togglePinnedStore,
@@ -34,6 +40,9 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
   } = useApp();
 
   const [coupons, setCoupons] = useState(allCoupons);
+  const [watchlists, setWatchlists] = useState<WatchlistDTO[]>(initialWatchlists);
+  const [keywordInput, setKeywordInput] = useState("");
+  const [addingKeyword, setAddingKeyword] = useState(false);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [alertStatus, setAlertStatus] = useState<string | null>(null);
 
@@ -97,6 +106,16 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
         });
         const json = sub.toJSON();
         if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+          // Register as watchlist subscriber + per-coupon 24h expiry alerts
+          await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              endpoint: json.endpoint,
+              keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+              isWatchlistSubscriber: true,
+            }),
+          });
           for (const c of expiringSaved) {
             await fetch("/api/push/subscribe", {
               method: "POST",
@@ -106,6 +125,7 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
                 keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
                 couponId: c.id,
                 endDate: c.endDate,
+                isWatchlistSubscriber: true,
               }),
             });
           }
@@ -126,6 +146,38 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
         ? `24h expiry alerts enabled for ${expiringSaved.length} saved code${expiringSaved.length === 1 ? "" : "s"}.`
         : "24h expiry alerts enabled for future saved codes."
     );
+  };
+
+  const handleAddKeyword = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = keywordInput.trim();
+    if (clean.length < 2) return;
+    setAddingKeyword(true);
+    try {
+      const res = await fetch("/api/watchlists", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword: clean, region }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { watchlist: WatchlistDTO };
+        setWatchlists((prev) =>
+          prev.some((w) => w.id === data.watchlist.id)
+            ? prev
+            : [data.watchlist, ...prev]
+        );
+        setKeywordInput("");
+      }
+    } finally {
+      setAddingKeyword(false);
+    }
+  };
+
+  const handleRemoveKeyword = async (id: string) => {
+    setWatchlists((prev) => prev.filter((w) => w.id !== id));
+    await fetch(`/api/watchlists?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }).catch(() => undefined);
   };
 
   return (
@@ -168,6 +220,59 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
             {alertStatus}
           </p>
         )}
+
+        {/* Keyword Watchlist Alerts */}
+        <section>
+          <h2 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <Radar className="h-3.5 w-3.5" />
+            Keyword Watchlist ({watchlists.length})
+          </h2>
+
+          <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900/90">
+            <form onSubmit={handleAddKeyword} className="flex gap-2">
+              <input
+                type="text"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                placeholder="Add keyword (e.g. Nintendo, Best Buy, air fryer)..."
+                className="h-9 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+              />
+              <button
+                type="submit"
+                disabled={addingKeyword || keywordInput.trim().length < 2}
+                className="inline-flex h-9 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Watch
+              </button>
+            </form>
+
+            {watchlists.length > 0 ? (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {watchlists.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
+                    {item.keyword}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.keyword}`}
+                      onClick={() => handleRemoveKeyword(item.id)}
+                      className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Matched automatically on every daily or manual feed sync.
+              </p>
+            )}
+          </div>
+        </section>
 
         {/* Pinned Stores */}
         <section>

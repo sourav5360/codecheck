@@ -295,6 +295,8 @@ export function formatSourceLabel(source: SourceName): string {
       return "YouTube";
     case "manual":
       return "User Submitted";
+    case "email":
+      return "Forwarded Email";
     case "seed":
     default:
       return "Verified Feed";
@@ -310,4 +312,52 @@ export function buildFallbackSearchUrls(storeName: string): {
     redditUrl: `https://www.google.com/search?q=site:reddit.com+%22${encoded}%22+(promo+OR+coupon+OR+discount)+code&tbs=qdr:m`,
     rfdUrl: `https://www.google.com/search?q=site:forums.redflagdeals.com+%22${encoded}%22+(promo+OR+coupon+OR+code)&tbs=qdr:m`,
   };
+}
+
+const LOWVYN_CANADIAN_DOMAINS = new Set([
+  "amazon.ca",
+  "walmart.ca",
+  "bestbuy.ca",
+  "canadiantire.ca",
+  "canadacomputers.com",
+  "newegg.ca",
+  "visions.ca",
+]);
+
+export function extractAmazonAsin(url: string): { asin: string; isCanada: boolean } | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "amazon.ca" && host !== "amazon.com") return null;
+    const match = parsed.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/i);
+    if (!match?.[1]) return null;
+    return {
+      asin: match[1].toUpperCase(),
+      isCanada: host === "amazon.ca",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getPriceHistoryLinks(productUrl: string | null | undefined): {
+  camelUrl: string | null;
+  supportsLowvyn: boolean;
+} {
+  if (!productUrl) return { camelUrl: null, supportsLowvyn: false };
+
+  const amazon = extractAmazonAsin(productUrl);
+  const camelUrl = amazon
+    ? `https://${amazon.isCanada ? "ca." : ""}camelcamelcamel.com/product/${amazon.asin}`
+    : null;
+
+  let supportsLowvyn = false;
+  try {
+    const host = new URL(productUrl).hostname.toLowerCase().replace(/^www\./, "");
+    supportsLowvyn = LOWVYN_CANADIAN_DOMAINS.has(host);
+  } catch {
+    supportsLowvyn = false;
+  }
+
+  return { camelUrl, supportsLowvyn };
 }

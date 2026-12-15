@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS coupons (
   product_name TEXT,
   product_url TEXT,
   product_image_url TEXT,
-  source_name TEXT NOT NULL DEFAULT 'manual', -- 'discountdb' | 'rfd' | 'dealnews' | 'youtube' | 'manual' | 'seed'
+  source_name TEXT NOT NULL DEFAULT 'manual', -- 'discountdb' | 'rfd' | 'dealnews' | 'youtube' | 'manual' | 'email' | 'seed'
   source_url TEXT,
   start_date TIMESTAMPTZ,
   end_date TIMESTAMPTZ,
@@ -91,15 +91,26 @@ CREATE TABLE IF NOT EXISTS verification_logs (
 
 CREATE INDEX IF NOT EXISTS idx_verification_logs_coupon_created ON verification_logs(coupon_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS watchlists (
+  id TEXT PRIMARY KEY,
+  keyword TEXT NOT NULL,
+  region TEXT NOT NULL DEFAULT 'Global',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_watchlists_keyword ON watchlists(keyword);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,
   endpoint TEXT NOT NULL,
   p256dh TEXT NOT NULL,
   auth TEXT NOT NULL,
-  coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
-  notify_at TIMESTAMPTZ NOT NULL,
+  coupon_id TEXT REFERENCES coupons(id) ON DELETE CASCADE,
+  notify_at TIMESTAMPTZ,
   sent_at TIMESTAMPTZ,
+  is_watchlist_subscriber BOOLEAN NOT NULL DEFAULT FALSE,
   CONSTRAINT push_sub_endpoint_coupon_key UNIQUE (endpoint, coupon_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_notify ON push_subscriptions(notify_at, sent_at);
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_watchlist ON push_subscriptions(is_watchlist_subscriber);
