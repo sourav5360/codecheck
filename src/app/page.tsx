@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const initialCoupons = await listCoupons({
     region: "Global",
+    codesOnly: true,
     sort: "best_verified",
     limit: 150,
   });

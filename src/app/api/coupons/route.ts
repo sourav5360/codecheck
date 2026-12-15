@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listCoupons } from "@/lib/db/repository";
+import { listCoupons, refreshStoreFromDiscountDb } from "@/lib/db/repository";
 import type { Region, SortOption } from "@/lib/types";
+import { extractRootDomain } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -21,20 +22,35 @@ export async function GET(request: NextRequest) {
     const region = VALID_REGIONS.has(rawRegion) ? rawRegion : "Global";
     const category = sp.get("category") ?? undefined;
     const storeId = sp.get("storeId") ?? undefined;
+    const storeSlug = sp.get("storeSlug") ?? undefined;
     const storeDomain = sp.get("storeDomain") ?? undefined;
+    const codesOnlyParam = sp.get("codesOnly");
+    const codesOnly = codesOnlyParam === null ? true : codesOnlyParam !== "false" && codesOnlyParam !== "0";
     const rawSort = (sp.get("sort") ?? "best_verified") as SortOption;
     const sort = VALID_SORTS.has(rawSort) ? rawSort : "best_verified";
     const expiring48h = sp.get("expiring48h") === "true" || sp.get("expiring48h") === "1";
     const includeExpired = sp.get("includeExpired") === "true";
     const limitParam = sp.get("limit");
-    const limit = limitParam ? Math.min(200, Math.max(1, Number.parseInt(limitParam, 10) || 100)) : 150;
+    const limit = limitParam
+      ? Math.min(200, Math.max(1, Number.parseInt(limitParam, 10) || 100))
+      : 150;
+
+    // On-demand DiscountDB fetch when user searches a specific domain (cached 6h)
+    if (q && q.includes(".")) {
+      const domain = extractRootDomain(q);
+      if (domain) {
+        await refreshStoreFromDiscountDb(domain);
+      }
+    }
 
     const coupons = await listCoupons({
       q,
       region,
       category,
       storeId,
+      storeSlug,
       storeDomain,
+      codesOnly,
       sort,
       expiring48h,
       includeExpired,

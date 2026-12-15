@@ -1,0 +1,175 @@
+import type { DiscountType, ExtractedOffer, RawFeedItem } from "../types";
+import { normalizeRegion, slugifyCategory } from "../utils";
+import { extractWithRegex } from "./regex-extractor";
+
+interface LlmExtractedItem {
+  index?: number;
+  store_name?: string;
+  store_domain?: string;
+  region?: string;
+  category?: string;
+  offer_type?: string;
+  code?: string | null;
+  title?: string;
+  discount_type?: string;
+  discount_value?: number | null;
+  max_discount?: number | null;
+  min_spend?: number | null;
+  end_date?: string | null;
+  terms?: string | null;
+}
+
+const SYSTEM_PROMPT = `You extract verified shopping coupon codes and deals from raw posts or video descriptions.
+Return ONLY a valid JSON object with an "items" array. Each element must have:
+{
+  "index": number,
+  "store_name": string,
+  "store_domain": string (bare domain like "bestbuy.ca"),
+  "region": "CA" | "US" | "Global",
+  "category": "electronics" | "household-home" | "groceries-food" | "fashion" | "health-beauty" | "travel" | "automotive" | "software",
+  "offer_type": "code" | "deal",
+  "code": string or null (uppercase promo code if offer_type is "code"),
+  "title": string (concise 1-line offer summary, max 90 chars),
+  "discount_type": "percent" | "fixed" | "free_ship" | "bogo",
+  "discount_value": number or null,
+  "max_discount": number or null,
+  "min_spend": number or null,
+  "end_date": ISO-8601 date string or null,
+  "terms": string or null
+}
+Skip items that are not real shopping offers.`;
+
+function sanitizeDiscountType(raw?: string): DiscountType {
+  const v = (raw ?? "").toLowerCase();
+  if (v === "fixed" || v === "flat") return "fixed";
+  if (v === "free_ship" || v === "free_shipping") return "free_ship";
+  if (v === "bogo") return "bogo";
+  return "percent";
+}
+
+async function callLlmBatch(batch: RawFeedItem[]): Promise<ExtractedOffer[] | null> {
+  const apiKey = process.env.LLM_API_KEY?.trim();
+  const baseUrl = (process.env.LLM_BASE_URL?.trim() || "https://api.groq.com/openai/v1").replace(/\/$/, "");
+  const model = process.env.LLM_MODEL?.trim() || "llama-3.1-8b-instant";
+
+  if (!apiKey) return null;
+
+  const userPayload = batch.map((item, index) => ({
+    index,
+    source: item.sourceName,
+    region_hint: item.regionHint ?? "Global",
+    title: item.title.slice(0, 160),
+    body: item.body.slice(0, 600),
+    url: item.sourceUrl,
+  }));
+
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: JSON.stringify(userPayload) },
+        ],
+      }),
+      signal: AbortSignal.timeout(18_000),
+    });
+
+    // Graceful fallback on rate-limit (429) or any upstream error
+    if (res.status === 429 || !res.ok) {
+      return null;
+    }
+
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content !== "string") return null;
+
+    const parsed = JSON.parse(content) as { items?: LlmExtractedItem[] };
+    const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+
+    const results: ExtractedOffer[] = [];
+    for (const entry of rawItems) {
+      const origin = typeof entry.index === "number" ? batch[entry.index] : undefined;
+      if (!origin || !entry.store_name || !entry.title) continue;
+
+      const offerType = entry.offer_type === "code" && entry.code ? "code" : "deal";
+      const code =
+        offerType === "code" && entry.code
+          ? entry.code.trim().toUpperCase()
+          : `DEAL-${origin.sourceGuid.slice(-8).toUpperCase().replace(/[^A-Z0-9]/g, "X")}`;
+
+      const domain = (
+        entry.store_domain ?? `${entry.store_name.toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`
+      )
+        .toLowerCase()
+        .replace(/^www\./, "");
+
+      results.push({
+        sourceGuid: origin.sourceGuid,
+        store_name: entry.store_name.trim(),
+        store_domain: domain,
+        region: normalizeRegion(entry.region ?? origin.regionHint),
+        category: slugifyCategory(entry.category ?? origin.categoryHint ?? "electronics"),
+        offer_type: offerType,
+        code,
+        title: entry.title.trim().slice(0, 120),
+        discount_type: sanitizeDiscountType(entry.discount_type),
+        discount_value: typeof entry.discount_value === "number" ? entry.discount_value : null,
+        max_discount: typeof entry.max_discount === "number" ? entry.max_discount : null,
+        min_spend: typeof entry.min_spend === "number" ? entry.min_spend : null,
+        end_date: entry.end_date ?? null,
+        terms: entry.terms ?? null,
+        url: origin.sourceUrl ?? `https://${domain}`,
+        source_name: origin.sourceName,
+        source_url: origin.sourceUrl,
+        status: "active",
+      });
+    }
+
+    return results;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Two-stage extractor:
+ * - Batches 5–10 raw items to an OpenAI-compatible free LLM endpoint (Groq / OpenRouter)
+ * - Automatically falls back to the fast Stage-1 regex parser if LLM_API_KEY is unset or returns 429
+ */
+export async function extractOffersFromFeedItems(
+  items: RawFeedItem[]
+): Promise<ExtractedOffer[]> {
+  if (items.length === 0) return [];
+
+  const BATCH_SIZE = 8;
+  const output: ExtractedOffer[] = [];
+  const hasLlmKey = Boolean(process.env.LLM_API_KEY?.trim());
+
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    const batch = items.slice(i, i + BATCH_SIZE);
+    let extracted: ExtractedOffer[] | null = null;
+
+    if (hasLlmKey) {
+      extracted = await callLlmBatch(batch);
+    }
+
+    if (extracted && extracted.length > 0) {
+      output.push(...extracted);
+    } else {
+      for (const item of batch) {
+        const parsed = extractWithRegex(item);
+        if (parsed) output.push(parsed);
+      }
+    }
+  }
+
+  return output;
+}

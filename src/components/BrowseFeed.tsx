@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Flame, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Flame, SlidersHorizontal, Tag } from "lucide-react";
 import { CATEGORIES_LIST, type CouponDTO, type SortOption } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
+import { FallbackSearchCard } from "./FallbackSearchCard";
 
 interface BrowseFeedProps {
   initialCoupons: CouponDTO[];
@@ -20,55 +21,29 @@ const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
 ];
 
 export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
-  const { region, subscribeCouponUpdate } = useApp();
+  const { region, subscribeCouponUpdate, subscribeSyncComplete } = useApp();
   const [coupons, setCoupons] = useState<CouponDTO[]>(initialCoupons);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [codesOnly, setCodesOnly] = useState<boolean>(true);
   const [sort, setSort] = useState<SortOption>("best_verified");
   const [expiring48h, setExpiring48h] = useState(false);
   const [loading, setLoading] = useState(false);
   const isFirstRender = useRef(true);
 
-  // Live update cards when user votes (or remove if auto-demoted)
-  useEffect(() => {
-    return subscribeCouponUpdate((updated, demoted) => {
-      setCoupons((prev) =>
-        demoted
-          ? prev.filter((c) => c.id !== updated.id)
-          : prev.map((c) => (c.id === updated.id ? updated : c))
-      );
-    });
-  }, [subscribeCouponUpdate]);
-
-  // Fetch filtered coupons from backend API
-  useEffect(() => {
-    if (
-      isFirstRender.current &&
-      region === "Global" &&
-      !searchQuery &&
-      selectedCategory === "all" &&
-      sort === "best_verified" &&
-      !expiring48h
-    ) {
-      isFirstRender.current = false;
-      return;
-    }
-    isFirstRender.current = false;
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
+  const fetchFeed = useCallback(
+    async (signal?: AbortSignal) => {
       setLoading(true);
       try {
         const params = new URLSearchParams();
         if (searchQuery.trim()) params.set("q", searchQuery.trim());
         params.set("region", region);
         if (selectedCategory !== "all") params.set("category", selectedCategory);
+        params.set("codesOnly", String(codesOnly));
         params.set("sort", sort);
         if (expiring48h) params.set("expiring48h", "true");
 
-        const res = await fetch(`/api/coupons?${params.toString()}`, {
-          signal: controller.signal,
-        });
+        const res = await fetch(`/api/coupons?${params.toString()}`, { signal });
         if (res.ok) {
           const data = (await res.json()) as { coupons: CouponDTO[] };
           setCoupons(data.coupons);
@@ -80,13 +55,51 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       } finally {
         setLoading(false);
       }
-    }, searchQuery ? 160 : 0);
+    },
+    [searchQuery, region, selectedCategory, codesOnly, sort, expiring48h]
+  );
+
+  useEffect(() => {
+    return subscribeCouponUpdate((updated, demoted) => {
+      setCoupons((prev) =>
+        demoted
+          ? prev.filter((c) => c.id !== updated.id)
+          : prev.map((c) => (c.id === updated.id ? updated : c))
+      );
+    });
+  }, [subscribeCouponUpdate]);
+
+  useEffect(() => {
+    return subscribeSyncComplete(() => {
+      fetchFeed();
+    });
+  }, [subscribeSyncComplete, fetchFeed]);
+
+  useEffect(() => {
+    if (
+      isFirstRender.current &&
+      region === "Global" &&
+      !searchQuery &&
+      selectedCategory === "all" &&
+      codesOnly &&
+      sort === "best_verified" &&
+      !expiring48h
+    ) {
+      isFirstRender.current = false;
+      return;
+    }
+    isFirstRender.current = false;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchFeed(controller.signal);
+    }, searchQuery ? 180 : 0);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, region, selectedCategory, sort, expiring48h]);
+  }, [fetchFeed, region, searchQuery, selectedCategory, codesOnly, sort, expiring48h]);
 
   return (
     <>
@@ -94,7 +107,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
         showSearch
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Search store, category, or code..."
+        searchPlaceholder="Search store, domain, or code..."
       />
 
       <main className="mx-auto max-w-3xl px-3.5 pt-3">
@@ -140,14 +153,30 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
 
         {/* Compact Filter Bar */}
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pb-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Codes Only Toggle (ON by default) */}
+            <button
+              type="button"
+              aria-pressed={codesOnly}
+              onClick={() => setCodesOnly((v) => !v)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                codesOnly
+                  ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+              )}
+            >
+              <Tag className="h-3.5 w-3.5" />
+              Codes Only
+            </button>
+
             <label className="relative inline-flex items-center">
               <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
               <select
                 aria-label="Sort coupons"
                 value={sort}
                 onChange={(e) => setSort(e.target.value as SortOption)}
-                className="h-8 appearance-none rounded-lg border border-zinc-200 bg-white pl-7 pr-7 text-xs font-medium text-zinc-800 focus:border-emerald-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                className="h-8 appearance-none rounded-lg border border-zinc-200 bg-white pl-7 pr-6 text-xs font-medium text-zinc-800 focus:border-emerald-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -169,7 +198,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
               )}
             >
               <Flame className="h-3.5 w-3.5" />
-              Expiring in 48h
+              48h
             </button>
           </div>
 
@@ -178,27 +207,17 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
           </span>
         </div>
 
-        {/* Coupon Feed */}
+        {/* Coupon Feed or 1-Tap Fallback Search */}
         {coupons.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-8 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              No active codes match your filters
-            </p>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              Try switching region to Global, clearing search, or disabling the 48h filter.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedCategory("all");
-                setExpiring48h(false);
-              }}
-              className="mt-4 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
-            >
-              Reset filters
-            </button>
-          </div>
+          <FallbackSearchCard
+            query={searchQuery.trim() || (selectedCategory !== "all" ? selectedCategory : "online stores")}
+            onReset={() => {
+              setSearchQuery("");
+              setSelectedCategory("all");
+              setExpiring48h(false);
+              setCodesOnly(true);
+            }}
+          />
         ) : (
           <section aria-label="Active coupon codes" className="space-y-3">
             {coupons.map((coupon) => (

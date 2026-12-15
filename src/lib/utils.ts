@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { CouponDTO, DiscountType, Region } from "./types";
+import type { CouponDTO, DiscountType, Region, SourceName } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -8,6 +8,45 @@ export function cn(...inputs: ClassValue[]) {
 
 export function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/[\s_-]+/g, "");
+}
+
+export function slugifyStore(nameOrDomain: string): string {
+  return nameOrDomain
+    .toLowerCase()
+    .replace(/^www\./, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function extractRootDomain(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Try to find a URL inside arbitrary shared text
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidate = urlMatch ? urlMatch[0] : trimmed;
+
+  try {
+    const withProtocol = /^https?:\/\//i.test(candidate)
+      ? candidate
+      : `https://${candidate}`;
+    const parsed = new URL(withProtocol);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (!host.includes(".")) return null;
+    // Strip common shopping subdomains (shop., m., store., checkout.)
+    const parts = host.split(".");
+    if (parts.length > 2) {
+      const sld = parts[parts.length - 2];
+      const tld = parts[parts.length - 1];
+      if (sld === "co" || sld === "com") {
+        return parts.slice(-3).join(".");
+      }
+      return `${sld}.${tld}`;
+    }
+    return host;
+  } catch {
+    return null;
+  }
 }
 
 export function computeSuccessRate(
@@ -30,21 +69,61 @@ export function shouldAutoDemote(
 
 export function formatDiscountBadge(
   discountType: DiscountType,
-  discountValue: number | null
+  discountValue: number | null,
+  computedSavings?: number | null
 ): string {
+  if (typeof computedSavings === "number" && computedSavings > 0) {
+    return `Saves $${computedSavings.toFixed(2)}`;
+  }
+
   switch (discountType) {
     case "percent":
       return discountValue ? `${Math.round(discountValue)}% OFF` : "% OFF";
     case "fixed":
-      return discountValue ? `$${discountValue % 1 === 0 ? discountValue : discountValue.toFixed(2)} OFF` : "$ OFF";
-    case "free_shipping":
+      return discountValue
+        ? `$${discountValue % 1 === 0 ? discountValue : discountValue.toFixed(2)} OFF`
+        : "$ OFF";
+    case "free_ship":
       return "FREE SHIP";
     case "bogo":
       return "BOGO";
-    case "deal":
     default:
-      return discountValue ? `$${discountValue} DEAL` : "DEAL";
+      return discountValue ? `$${discountValue} OFF` : "DEAL";
   }
+}
+
+/**
+ * Computes exact dollar savings for a given cart total, respecting minSpend and maxDiscount.
+ * Returns null if cartTotal is below minSpend or savings cannot be calculated in dollars.
+ */
+export function computeCartSavings(
+  coupon: Pick<CouponDTO, "discountType" | "discountValue" | "minSpend" | "maxDiscount">,
+  cartTotal: number
+): { eligible: boolean; savings: number } {
+  if (coupon.minSpend && cartTotal < coupon.minSpend) {
+    return { eligible: false, savings: 0 };
+  }
+
+  const val = coupon.discountValue ?? 0;
+  let savings = 0;
+
+  if (coupon.discountType === "percent" && val > 0) {
+    savings = (cartTotal * val) / 100;
+    if (coupon.maxDiscount && coupon.maxDiscount > 0) {
+      savings = Math.min(savings, coupon.maxDiscount);
+    }
+  } else if (coupon.discountType === "fixed" && val > 0) {
+    savings = Math.min(val, cartTotal);
+  } else if (coupon.discountType === "free_ship") {
+    savings = 0;
+  } else if (coupon.discountType === "bogo") {
+    savings = cartTotal * 0.25;
+  }
+
+  return {
+    eligible: true,
+    savings: Math.round(savings * 100) / 100,
+  };
 }
 
 export interface ExpiryDisplay {
@@ -100,9 +179,7 @@ export function getExpiryDisplay(
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
     const label =
-      hours > 0
-        ? `Ends in ${hours}h ${minutes}m`
-        : `Ends in ${minutes}m`;
+      hours > 0 ? `Ends in ${hours}h ${minutes}m` : `Ends in ${minutes}m`;
     return {
       state: "urgent",
       label,
@@ -142,13 +219,17 @@ export function formatRelativeTime(
   return `${Math.floor(diffDays / 30)}mo ago`;
 }
 
-export function getEligibilityPills(coupon: Pick<CouponDTO, "isSitewide" | "minSpend" | "newUsersOnly">): string[] {
+export function getEligibilityPills(
+  coupon: Pick<CouponDTO, "isSitewide" | "minSpend" | "newUsersOnly">
+): string[] {
   const pills: string[] = [];
   if (coupon.isSitewide) {
     pills.push("Sitewide");
   }
   if (coupon.minSpend && coupon.minSpend > 0) {
-    pills.push(`Min. $${coupon.minSpend % 1 === 0 ? coupon.minSpend : coupon.minSpend.toFixed(0)}`);
+    pills.push(
+      `Min. $${coupon.minSpend % 1 === 0 ? coupon.minSpend : coupon.minSpend.toFixed(0)}`
+    );
   }
   if (coupon.newUsersOnly && pills.length < 2) {
     pills.push("New Users");
@@ -166,13 +247,20 @@ export function normalizeRegion(region?: string | null): Region {
 export function slugifyCategory(input: string): string {
   const lower = input.toLowerCase().trim();
   if (lower.includes("electron") || lower.includes("tech")) return "electronics";
-  if (lower.includes("home") || lower.includes("house") || lower.includes("furnit")) return "household-home";
-  if (lower.includes("grocer") || lower.includes("food") || lower.includes("meal")) return "groceries-food";
-  if (lower.includes("fashion") || lower.includes("apparel") || lower.includes("cloth")) return "fashion";
-  if (lower.includes("health") || lower.includes("beauty") || lower.includes("skin")) return "health-beauty";
-  if (lower.includes("travel") || lower.includes("hotel") || lower.includes("flight")) return "travel";
-  if (lower.includes("auto") || lower.includes("car") || lower.includes("tire")) return "automotive";
-  if (lower.includes("soft") || lower.includes("saas") || lower.includes("cloud")) return "software";
+  if (lower.includes("home") || lower.includes("house") || lower.includes("furnit"))
+    return "household-home";
+  if (lower.includes("grocer") || lower.includes("food") || lower.includes("meal"))
+    return "groceries-food";
+  if (lower.includes("fashion") || lower.includes("apparel") || lower.includes("cloth"))
+    return "fashion";
+  if (lower.includes("health") || lower.includes("beauty") || lower.includes("skin"))
+    return "health-beauty";
+  if (lower.includes("travel") || lower.includes("hotel") || lower.includes("flight"))
+    return "travel";
+  if (lower.includes("auto") || lower.includes("car") || lower.includes("tire"))
+    return "automotive";
+  if (lower.includes("soft") || lower.includes("saas") || lower.includes("cloud"))
+    return "software";
   return lower.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "electronics";
 }
 
@@ -188,9 +276,38 @@ export function inferDiscountScore(
       return val;
     case "bogo":
       return 85;
-    case "free_shipping":
+    case "free_ship":
       return 18;
     default:
       return val || 10;
   }
+}
+
+export function formatSourceLabel(source: SourceName): string {
+  switch (source) {
+    case "discountdb":
+      return "DiscountDB";
+    case "rfd":
+      return "RedFlagDeals";
+    case "dealnews":
+      return "DealNews";
+    case "youtube":
+      return "YouTube";
+    case "manual":
+      return "User Submitted";
+    case "seed":
+    default:
+      return "Verified Feed";
+  }
+}
+
+export function buildFallbackSearchUrls(storeName: string): {
+  redditUrl: string;
+  rfdUrl: string;
+} {
+  const encoded = encodeURIComponent(storeName.trim());
+  return {
+    redditUrl: `https://www.google.com/search?q=site:reddit.com+%22${encoded}%22+(promo+OR+coupon+OR+discount)+code&tbs=qdr:m`,
+    rfdUrl: `https://www.google.com/search?q=site:forums.redflagdeals.com+%22${encoded}%22+(promo+OR+coupon+OR+code)&tbs=qdr:m`,
+  };
 }

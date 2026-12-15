@@ -1,7 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { getPrismaClient } from "./prisma";
 import { buildSeedOffers, SEED_STORES } from "../providers/mock-seed-adapter";
-import type { CouponProvider, CouponProviderFetchOptions } from "../providers/types";
+import {
+  DealNewsRssProvider,
+  DiscountDbProvider,
+  RedFlagDealsProvider,
+  YouTubeCreatorProvider,
+} from "../providers";
+import { extractOffersFromFeedItems } from "../extractor/llm-extractor";
 import {
   CATEGORIES_LIST,
   type CategoryDTO,
@@ -9,11 +15,15 @@ import {
   type CouponQueryParams,
   type CouponStatus,
   type DiscountType,
+  type ExtractedOffer,
   type FailureReason,
-  type FeedSyncOffer,
+  type OfferType,
+  type RawFeedItem,
   type Region,
+  type SourceName,
   type StoreDTO,
-  type SyncResult,
+  type SyncRunDTO,
+  type SyncSummary,
 } from "../types";
 import {
   computeSuccessRate,
@@ -22,16 +32,18 @@ import {
   normalizeRegion,
   shouldAutoDemote,
   slugifyCategory,
+  slugifyStore,
 } from "../utils";
 
-// ============================================================================
-// In-Memory Demo Store (used automatically when DATABASE_URL is not configured)
-// ============================================================================
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+const MANUAL_COOLDOWN_MS = 5 * 60 * 1000;
 
 interface MemoryState {
   categories: CategoryDTO[];
   stores: StoreDTO[];
   coupons: CouponDTO[];
+  syncItems: Set<string>;
+  syncRuns: SyncRunDTO[];
   verificationLogs: Array<{
     id: string;
     couponId: string;
@@ -39,15 +51,34 @@ interface MemoryState {
     failureReason: FailureReason | null;
     createdAt: string;
   }>;
+  pushSubscriptions: Array<{
+    id: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    couponId: string;
+    notifyAt: string;
+    sentAt: string | null;
+  }>;
 }
 
 const globalMemory = globalThis as unknown as {
-  __codecheckMemory?: MemoryState;
+  __codecheckV2Memory?: MemoryState;
 };
 
+function parsePortals(json: string | null | undefined): string[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function getMemoryState(): MemoryState {
-  if (globalMemory.__codecheckMemory) {
-    return globalMemory.__codecheckMemory;
+  if (globalMemory.__codecheckV2Memory) {
+    return globalMemory.__codecheckV2Memory;
   }
 
   const categories: CategoryDTO[] = CATEGORIES_LIST.map((c, idx) => ({
@@ -55,18 +86,20 @@ function getMemoryState(): MemoryState {
     name: c.name,
     slug: c.slug,
   }));
-
   const categoryBySlug = new Map(categories.map((c) => [c.slug, c]));
 
   const stores: StoreDTO[] = SEED_STORES.map((s, idx) => ({
     id: `store_${idx + 1}`,
     name: s.name,
+    slug: s.slug,
     domain: s.domain,
     region: s.region,
     logoUrl: s.logoUrl,
     storeUrl: s.storeUrl,
+    cashbackPortals: s.cashbackPortals,
+    stackingNote: s.stackingNote,
+    lastExternalFetchAt: null,
   }));
-
   const storeByDomain = new Map(stores.map((s) => [s.domain, s]));
 
   const seedOffers = buildSeedOffers();
@@ -75,19 +108,20 @@ function getMemoryState(): MemoryState {
 
   for (let i = 0; i < seedOffers.length; i++) {
     const offer = seedOffers[i];
-    const domain = (
-      offer.store_domain ?? `${offer.store.toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`
-    ).toLowerCase();
-
+    const domain = offer.store_domain.toLowerCase();
     let store = storeByDomain.get(domain);
     if (!store) {
       store = {
         id: `store_${stores.length + 1}`,
-        name: offer.store,
+        name: offer.store_name,
+        slug: slugifyStore(offer.store_name),
         domain,
-        region: normalizeRegion(offer.region),
+        region: offer.region,
         logoUrl: null,
-        storeUrl: offer.store_url ?? `https://${domain}`,
+        storeUrl: `https://${domain}`,
+        cashbackPortals: [],
+        stackingNote: null,
+        lastExternalFetchAt: null,
       };
       stores.push(store);
       storeByDomain.set(domain, store);
@@ -98,19 +132,13 @@ function getMemoryState(): MemoryState {
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
 
-    const catSlug = slugifyCategory(offer.categories?.[0] ?? "electronics");
-    const category = categoryBySlug.get(catSlug) ?? null;
-
-    const successCount = offer.success_count ?? 10;
+    const category = categoryBySlug.get(slugifyCategory(offer.category)) ?? null;
+    const successCount = offer.success_count ?? 12;
     const failCount = offer.fail_count ?? 1;
     const endDate = offer.end_date ?? null;
     const isExpired = endDate ? new Date(endDate).getTime() <= Date.now() : false;
     const status: CouponStatus =
-      offer.status === "suspended"
-        ? "suspended"
-        : isExpired
-          ? "expired"
-          : "active";
+      offer.status === "suspended" ? "suspended" : isExpired ? "expired" : "active";
 
     coupons.push({
       id: `cpn_${i + 1}`,
@@ -118,19 +146,22 @@ function getMemoryState(): MemoryState {
       categoryId: category?.id ?? null,
       code: offer.code.trim().toUpperCase(),
       normalizedCode: normalized,
+      offerType: offer.offer_type,
       title: offer.title,
-      terms: offer.terms ?? null,
-      discountType: (offer.offer_type as DiscountType) ?? "deal",
-      discountValue: offer.discount_value ?? null,
-      minSpend: offer.min_spend ?? null,
+      terms: offer.terms,
+      discountType: offer.discount_type,
+      discountValue: offer.discount_value,
+      maxDiscount: offer.max_discount,
+      minSpend: offer.min_spend,
       isSitewide: Boolean(offer.is_sitewide),
       newUsersOnly: Boolean(offer.new_users_only),
       region: normalizeRegion(offer.region),
       url: offer.url ?? store.storeUrl,
-      sourceNetwork: offer.source_network ?? "seed",
-      startDate: offer.start_date ?? null,
+      sourceName: offer.source_name,
+      sourceUrl: offer.source_url ?? null,
+      startDate: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
       endDate,
-      isOngoing: Boolean(offer.is_ongoing || !endDate),
+      isOngoing: !endDate,
       status,
       successCount,
       failCount,
@@ -141,6 +172,7 @@ function getMemoryState(): MemoryState {
       store: {
         id: store.id,
         name: store.name,
+        slug: store.slug,
         domain: store.domain,
         region: store.region,
         logoUrl: store.logoUrl,
@@ -152,71 +184,81 @@ function getMemoryState(): MemoryState {
     });
   }
 
-  globalMemory.__codecheckMemory = {
+  globalMemory.__codecheckV2Memory = {
     categories,
     stores,
     coupons,
+    syncItems: new Set(),
+    syncRuns: [
+      {
+        id: "sync_initial",
+        triggerType: "cron",
+        itemsFetched: coupons.length,
+        codesAdded: coupons.length,
+        status: "success",
+        createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      },
+    ],
     verificationLogs: [],
+    pushSubscriptions: [],
   };
 
-  return globalMemory.__codecheckMemory;
+  return globalMemory.__codecheckV2Memory;
 }
-
-// ============================================================================
-// Prisma DTO Mapper
-// ============================================================================
 
 type PrismaCouponWithRelations = Prisma.CouponGetPayload<{
   include: { store: true; category: true };
 }>;
 
 function mapPrismaCoupon(row: PrismaCouponWithRelations): CouponDTO {
-  const successRate = computeSuccessRate(row.successCount, row.failCount);
   return {
     id: row.id,
     storeId: row.storeId,
     categoryId: row.categoryId,
     code: row.code,
     normalizedCode: row.normalizedCode,
+    offerType: (row.offerType === "deal" ? "deal" : "code") as OfferType,
     title: row.title,
     terms: row.terms,
     discountType: row.discountType as DiscountType,
     discountValue: row.discountValue,
+    maxDiscount: row.maxDiscount,
     minSpend: row.minSpend,
     isSitewide: row.isSitewide,
     newUsersOnly: row.newUsersOnly,
     region: normalizeRegion(row.region),
     url: row.url,
-    sourceNetwork: row.sourceNetwork,
+    sourceName: (row.sourceName as SourceName) ?? "seed",
+    sourceUrl: row.sourceUrl,
     startDate: row.startDate ? row.startDate.toISOString() : null,
     endDate: row.endDate ? row.endDate.toISOString() : null,
     isOngoing: row.isOngoing,
     status: row.status as CouponStatus,
     successCount: row.successCount,
     failCount: row.failCount,
-    successRate,
+    successRate: computeSuccessRate(row.successCount, row.failCount),
     totalVotes: row.successCount + row.failCount,
     lastVerifiedAt: row.lastVerifiedAt ? row.lastVerifiedAt.toISOString() : null,
     fetchedAt: row.fetchedAt.toISOString(),
     store: {
       id: row.store.id,
       name: row.store.name,
+      slug: row.store.slug,
       domain: row.store.domain,
       region: normalizeRegion(row.store.region),
       logoUrl: row.store.logoUrl,
       storeUrl: row.store.storeUrl,
     },
     category: row.category
-      ? {
-          id: row.category.id,
-          name: row.category.name,
-          slug: row.category.slug,
-        }
+      ? { id: row.category.id, name: row.category.name, slug: row.category.slug }
       : null,
   };
 }
 
-function sortCoupons(items: CouponDTO[], sort: CouponQueryParams["sort"] = "best_verified"): CouponDTO[] {
+function sortCoupons(
+  items: CouponDTO[],
+  sort: CouponQueryParams["sort"] = "best_verified"
+): CouponDTO[] {
   const copy = [...items];
   switch (sort) {
     case "highest_discount":
@@ -228,20 +270,25 @@ function sortCoupons(items: CouponDTO[], sort: CouponQueryParams["sort"] = "best
       });
     case "expiring_soonest":
       return copy.sort((a, b) => {
-        const aTime = a.endDate && !a.isOngoing ? new Date(a.endDate).getTime() : Number.MAX_SAFE_INTEGER;
-        const bTime = b.endDate && !b.isOngoing ? new Date(b.endDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const aTime =
+          a.endDate && !a.isOngoing
+            ? new Date(a.endDate).getTime()
+            : Number.MAX_SAFE_INTEGER;
+        const bTime =
+          b.endDate && !b.isOngoing
+            ? new Date(b.endDate).getTime()
+            : Number.MAX_SAFE_INTEGER;
         return aTime - bTime;
       });
     case "newest":
       return copy.sort((a, b) => {
-        const aTime = new Date(a.startDate ?? a.fetchedAt).getTime();
-        const bTime = new Date(b.startDate ?? b.fetchedAt).getTime();
+        const aTime = new Date(a.fetchedAt).getTime();
+        const bTime = new Date(b.fetchedAt).getTime();
         return bTime - aTime;
       });
     case "best_verified":
     default:
       return copy.sort((a, b) => {
-        // Weighted confidence: success rate + log(votes) + recency
         const scoreA = a.successRate + Math.min(15, Math.log2(a.totalVotes + 1) * 3);
         const scoreB = b.successRate + Math.min(15, Math.log2(b.totalVotes + 1) * 3);
         if (Math.abs(scoreB - scoreA) > 0.5) return scoreB - scoreA;
@@ -250,23 +297,6 @@ function sortCoupons(items: CouponDTO[], sort: CouponQueryParams["sort"] = "best
         return bTime - aTime;
       });
   }
-}
-
-// ============================================================================
-// Public Repository Operations
-// ============================================================================
-
-export async function listCategories(): Promise<CategoryDTO[]> {
-  const prisma = getPrismaClient();
-  if (prisma) {
-    try {
-      const rows = await prisma.category.findMany({ orderBy: { name: "asc" } });
-      if (rows.length > 0) return rows;
-    } catch {
-      // Fall back to memory if DB is unreachable
-    }
-  }
-  return getMemoryState().categories;
 }
 
 export async function listCoupons(params: CouponQueryParams = {}): Promise<CouponDTO[]> {
@@ -280,7 +310,10 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
         status: params.includeExpired ? { in: ["active", "expired"] } : "active",
       };
 
-      // Auto-exclude expired codes from active feeds: end_date IS NULL OR end_date > NOW()
+      if (params.codesOnly) {
+        where.offerType = "code";
+      }
+
       if (!params.includeExpired) {
         if (params.expiring48h) {
           where.endDate = { gt: now, lte: in48h };
@@ -298,13 +331,9 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
         where.category = { slug: params.category };
       }
 
-      if (params.storeId) {
-        where.storeId = params.storeId;
-      }
-
-      if (params.storeDomain) {
-        where.store = { domain: params.storeDomain.toLowerCase() };
-      }
+      if (params.storeId) where.storeId = params.storeId;
+      if (params.storeSlug) where.store = { slug: params.storeSlug.toLowerCase() };
+      if (params.storeDomain) where.store = { domain: params.storeDomain.toLowerCase() };
 
       if (params.q && params.q.trim()) {
         const q = params.q.trim();
@@ -329,17 +358,18 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
 
       return sortCoupons(rows.map(mapPrismaCoupon), params.sort);
     } catch {
-      // Fall back to in-memory store if PostgreSQL is unreachable
+      // Fall back to memory
     }
   }
 
-  // In-memory query (mirrors PostgreSQL query semantics identically)
   const mem = getMemoryState();
   const nowMs = now.getTime();
   const in48hMs = in48h.getTime();
   const q = params.q?.trim().toLowerCase() ?? "";
 
   const filtered = mem.coupons.filter((c) => {
+    if (params.codesOnly && c.offerType !== "code") return false;
+
     if (params.includeExpired) {
       if (c.status !== "active" && c.status !== "expired") return false;
     } else {
@@ -360,9 +390,10 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
     }
 
     if (params.storeId && c.storeId !== params.storeId) return false;
-    if (params.storeDomain && c.store.domain.toLowerCase() !== params.storeDomain.toLowerCase()) {
+    if (params.storeSlug && c.store.slug.toLowerCase() !== params.storeSlug.toLowerCase())
       return false;
-    }
+    if (params.storeDomain && c.store.domain.toLowerCase() !== params.storeDomain.toLowerCase())
+      return false;
 
     if (q) {
       const hay = `${c.store.name} ${c.store.domain} ${c.title} ${c.code} ${c.category?.name ?? ""}`.toLowerCase();
@@ -391,6 +422,7 @@ export async function listStores(region?: Region | "all"): Promise<StoreDTO[]> {
           coupons: {
             where: {
               status: "active",
+              offerType: "code",
               OR: [{ endDate: null }, { endDate: { gt: now } }],
             },
             select: { id: true },
@@ -402,10 +434,14 @@ export async function listStores(region?: Region | "all"): Promise<StoreDTO[]> {
       return stores.map((s) => ({
         id: s.id,
         name: s.name,
+        slug: s.slug,
         domain: s.domain,
         region: normalizeRegion(s.region),
         logoUrl: s.logoUrl,
         storeUrl: s.storeUrl,
+        cashbackPortals: parsePortals(s.cashbackPortalsJson),
+        stackingNote: s.stackingNote,
+        lastExternalFetchAt: s.lastExternalFetchAt ? s.lastExternalFetchAt.toISOString() : null,
         activeCouponCount: s.coupons.length,
       }));
     } catch {
@@ -423,26 +459,273 @@ export async function listStores(region?: Region | "all"): Promise<StoreDTO[]> {
     .map((s) => ({
       ...s,
       activeCouponCount: mem.coupons.filter((c) => {
-        if (c.storeId !== s.id || c.status !== "active") return false;
+        if (c.storeId !== s.id || c.status !== "active" || c.offerType !== "code")
+          return false;
         return !c.endDate || new Date(c.endDate).getTime() > nowMs;
       }).length,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getStoreWithCoupons(domain: string): Promise<{
+export async function upsertExtractedOffers(
+  offers: ExtractedOffer[]
+): Promise<{ added: number; updated: number }> {
+  const now = new Date();
+  let added = 0;
+  let updated = 0;
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      const categories = await prisma.category.findMany();
+      const catMap = new Map(categories.map((c) => [c.slug, c.id]));
+
+      for (const offer of offers) {
+        if (!offer.code || !offer.store_name || !offer.store_domain) continue;
+        const domain = offer.store_domain.toLowerCase().replace(/^www\./, "");
+        const store = await prisma.store.upsert({
+          where: { domain },
+          update: {},
+          create: {
+            name: offer.store_name.trim(),
+            slug: slugifyStore(offer.store_name),
+            domain,
+            region: normalizeRegion(offer.region),
+            storeUrl: `https://${domain}`,
+          },
+        });
+
+        const normalized = normalizeCode(offer.code);
+        const existing = await prisma.coupon.findUnique({
+          where: {
+            coupons_store_normalized_code_key: {
+              storeId: store.id,
+              normalizedCode: normalized,
+            },
+          },
+        });
+
+        const endDate = offer.end_date ? new Date(offer.end_date) : null;
+        const isExpired = endDate ? endDate.getTime() <= now.getTime() : false;
+        const categoryId = catMap.get(slugifyCategory(offer.category)) ?? null;
+
+        if (existing) {
+          await prisma.coupon.update({
+            where: { id: existing.id },
+            data: {
+              title: offer.title,
+              terms: offer.terms ?? existing.terms,
+              endDate: endDate ?? existing.endDate,
+              isOngoing: !(endDate ?? existing.endDate),
+              status: isExpired ? "expired" : existing.status,
+              fetchedAt: now,
+            },
+          });
+          updated++;
+        } else {
+          await prisma.coupon.create({
+            data: {
+              storeId: store.id,
+              categoryId,
+              code: offer.code.trim().toUpperCase(),
+              normalizedCode: normalized,
+              offerType: offer.offer_type,
+              title: offer.title,
+              terms: offer.terms,
+              discountType: offer.discount_type,
+              discountValue: offer.discount_value,
+              maxDiscount: offer.max_discount,
+              minSpend: offer.min_spend,
+              isSitewide: Boolean(offer.is_sitewide),
+              newUsersOnly: Boolean(offer.new_users_only),
+              region: normalizeRegion(offer.region),
+              url: offer.url ?? store.storeUrl,
+              sourceName: offer.source_name,
+              sourceUrl: offer.source_url ?? null,
+              startDate: now,
+              endDate,
+              isOngoing: !endDate,
+              status: isExpired ? "expired" : "active",
+              successCount: offer.success_count ?? 1,
+              failCount: offer.fail_count ?? 0,
+              lastVerifiedAt: now,
+              fetchedAt: now,
+            },
+          });
+          added++;
+        }
+      }
+
+      return { added, updated };
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  for (const offer of offers) {
+    if (!offer.code || !offer.store_name || !offer.store_domain) continue;
+    const domain = offer.store_domain.toLowerCase().replace(/^www\./, "");
+    let store = mem.stores.find((s) => s.domain === domain);
+    if (!store) {
+      store = {
+        id: `store_${mem.stores.length + 1}`,
+        name: offer.store_name.trim(),
+        slug: slugifyStore(offer.store_name),
+        domain,
+        region: normalizeRegion(offer.region),
+        logoUrl: null,
+        storeUrl: `https://${domain}`,
+        cashbackPortals: [],
+        stackingNote: null,
+        lastExternalFetchAt: null,
+      };
+      mem.stores.push(store);
+    }
+
+    const normalized = normalizeCode(offer.code);
+    const existing = mem.coupons.find(
+      (c) => c.storeId === store.id && c.normalizedCode === normalized
+    );
+    const endDate = offer.end_date ?? null;
+    const isExpired = endDate ? new Date(endDate).getTime() <= now.getTime() : false;
+    const category =
+      mem.categories.find((c) => c.slug === slugifyCategory(offer.category)) ?? null;
+
+    if (existing) {
+      existing.title = offer.title;
+      existing.terms = offer.terms ?? existing.terms;
+      existing.fetchedAt = now.toISOString();
+      updated++;
+    } else {
+      mem.coupons.push({
+        id: `cpn_live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        storeId: store.id,
+        categoryId: category?.id ?? null,
+        code: offer.code.trim().toUpperCase(),
+        normalizedCode: normalized,
+        offerType: offer.offer_type,
+        title: offer.title,
+        terms: offer.terms,
+        discountType: offer.discount_type,
+        discountValue: offer.discount_value,
+        maxDiscount: offer.max_discount,
+        minSpend: offer.min_spend,
+        isSitewide: Boolean(offer.is_sitewide),
+        newUsersOnly: Boolean(offer.new_users_only),
+        region: normalizeRegion(offer.region),
+        url: offer.url ?? store.storeUrl,
+        sourceName: offer.source_name,
+        sourceUrl: offer.source_url ?? null,
+        startDate: now.toISOString(),
+        endDate,
+        isOngoing: !endDate,
+        status: isExpired ? "expired" : "active",
+        successCount: offer.success_count ?? 1,
+        failCount: offer.fail_count ?? 0,
+        successRate: computeSuccessRate(offer.success_count ?? 1, offer.fail_count ?? 0),
+        totalVotes: (offer.success_count ?? 1) + (offer.fail_count ?? 0),
+        lastVerifiedAt: now.toISOString(),
+        fetchedAt: now.toISOString(),
+        store: {
+          id: store.id,
+          name: store.name,
+          slug: store.slug,
+          domain: store.domain,
+          region: store.region,
+          logoUrl: store.logoUrl,
+          storeUrl: store.storeUrl,
+        },
+        category: category
+          ? { id: category.id, name: category.name, slug: category.slug }
+          : null,
+      });
+      added++;
+    }
+  }
+
+  return { added, updated };
+}
+
+/**
+ * Fetches store-level codes from DiscountDB on demand with a 6-hour cache TTL.
+ * Fails silently if the public API times out or rate-limits.
+ */
+export async function refreshStoreFromDiscountDb(domain: string): Promise<number> {
+  const cleanDomain = domain.toLowerCase().replace(/^www\./, "").trim();
+  if (!cleanDomain.includes(".")) return 0;
+
+  const prisma = getPrismaClient();
+  const now = new Date();
+
+  if (prisma) {
+    try {
+      const existingStore = await prisma.store.findUnique({ where: { domain: cleanDomain } });
+      if (
+        existingStore?.lastExternalFetchAt &&
+        now.getTime() - existingStore.lastExternalFetchAt.getTime() < SIX_HOURS_MS
+      ) {
+        return 0;
+      }
+
+      const provider = new DiscountDbProvider();
+      const { offers = [] } = await provider.fetch({ domain: cleanDomain });
+      if (offers.length > 0) {
+        await upsertExtractedOffers(offers);
+      }
+
+      if (existingStore) {
+        await prisma.store.update({
+          where: { id: existingStore.id },
+          data: { lastExternalFetchAt: now },
+        });
+      }
+      return offers.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  const mem = getMemoryState();
+  const existingStore = mem.stores.find((s) => s.domain === cleanDomain);
+  if (
+    existingStore?.lastExternalFetchAt &&
+    now.getTime() - new Date(existingStore.lastExternalFetchAt).getTime() < SIX_HOURS_MS
+  ) {
+    return 0;
+  }
+
+  try {
+    const provider = new DiscountDbProvider();
+    const { offers = [] } = await provider.fetch({ domain: cleanDomain });
+    if (offers.length > 0) {
+      await upsertExtractedOffers(offers);
+    }
+    if (existingStore) {
+      existingStore.lastExternalFetchAt = now.toISOString();
+    }
+    return offers.length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function getStoreWithCoupons(
+  slugOrDomain: string,
+  options?: { fetchExternal?: boolean }
+): Promise<{
   store: StoreDTO;
   activeCoupons: CouponDTO[];
   recentlyExpiredCoupons: CouponDTO[];
 } | null> {
-  const normalizedDomain = domain.toLowerCase().trim();
+  const key = slugOrDomain.toLowerCase().trim();
   const now = new Date();
   const prisma = getPrismaClient();
 
   if (prisma) {
     try {
-      const store = await prisma.store.findUnique({
-        where: { domain: normalizedDomain },
+      let store = await prisma.store.findFirst({
+        where: { OR: [{ slug: key }, { domain: key }] },
         include: {
           coupons: {
             where: { status: { in: ["active", "expired"] } },
@@ -450,6 +733,24 @@ export async function getStoreWithCoupons(domain: string): Promise<{
           },
         },
       });
+
+      if (options?.fetchExternal) {
+        const domainToFetch = store?.domain ?? (key.includes(".") ? key : null);
+        if (domainToFetch) {
+          const addedCount = await refreshStoreFromDiscountDb(domainToFetch);
+          if (addedCount > 0 || !store) {
+            store = await prisma.store.findFirst({
+              where: { OR: [{ slug: key }, { domain: domainToFetch }] },
+              include: {
+                coupons: {
+                  where: { status: { in: ["active", "expired"] } },
+                  include: { store: true, category: true },
+                },
+              },
+            });
+          }
+        }
+      }
 
       if (!store) return null;
 
@@ -477,10 +778,16 @@ export async function getStoreWithCoupons(domain: string): Promise<{
         store: {
           id: store.id,
           name: store.name,
+          slug: store.slug,
           domain: store.domain,
           region: normalizeRegion(store.region),
           logoUrl: store.logoUrl,
           storeUrl: store.storeUrl,
+          cashbackPortals: parsePortals(store.cashbackPortalsJson),
+          stackingNote: store.stackingNote,
+          lastExternalFetchAt: store.lastExternalFetchAt
+            ? store.lastExternalFetchAt.toISOString()
+            : null,
           activeCouponCount: activeCoupons.length,
         },
         activeCoupons,
@@ -492,14 +799,26 @@ export async function getStoreWithCoupons(domain: string): Promise<{
   }
 
   const mem = getMemoryState();
-  const store = mem.stores.find((s) => s.domain.toLowerCase() === normalizedDomain);
+  let store = mem.stores.find(
+    (s) => s.slug.toLowerCase() === key || s.domain.toLowerCase() === key
+  );
+
+  if (options?.fetchExternal) {
+    const domainToFetch = store?.domain ?? (key.includes(".") ? key : null);
+    if (domainToFetch) {
+      await refreshStoreFromDiscountDb(domainToFetch);
+      store = mem.stores.find(
+        (s) => s.slug.toLowerCase() === key || s.domain.toLowerCase() === domainToFetch
+      );
+    }
+  }
+
   if (!store) return null;
 
   const nowMs = now.getTime();
   const storeCoupons = mem.coupons.filter(
     (c) => c.storeId === store.id && (c.status === "active" || c.status === "expired")
   );
-
   const activeCoupons = sortCoupons(
     storeCoupons.filter(
       (c) => c.status === "active" && (!c.endDate || new Date(c.endDate).getTime() > nowMs)
@@ -523,18 +842,13 @@ export async function recordVerification(input: {
   couponId: string;
   worked: boolean;
   failureReason?: FailureReason | null;
-}): Promise<{
-  coupon: CouponDTO;
-  demoted: boolean;
-} | null> {
+}): Promise<{ coupon: CouponDTO; demoted: boolean } | null> {
   const now = new Date();
   const prisma = getPrismaClient();
 
   if (prisma) {
     try {
-      const existing = await prisma.coupon.findUnique({
-        where: { id: input.couponId },
-      });
+      const existing = await prisma.coupon.findUnique({ where: { id: input.couponId } });
       if (!existing) return null;
 
       const nextSuccess = existing.successCount + (input.worked ? 1 : 0);
@@ -572,26 +886,22 @@ export async function recordVerification(input: {
   if (!coupon) return null;
 
   mem.verificationLogs.push({
-    id: `vlog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: `vlog_${Date.now()}`,
     couponId: input.couponId,
     worked: input.worked,
     failureReason: input.worked ? null : (input.failureReason ?? null),
     createdAt: now.toISOString(),
   });
 
-  if (input.worked) {
-    coupon.successCount += 1;
-  } else {
-    coupon.failCount += 1;
-  }
+  if (input.worked) coupon.successCount += 1;
+  else coupon.failCount += 1;
+
   coupon.totalVotes = coupon.successCount + coupon.failCount;
   coupon.successRate = computeSuccessRate(coupon.successCount, coupon.failCount);
   coupon.lastVerifiedAt = now.toISOString();
 
   const demoted = shouldAutoDemote(coupon.successCount, coupon.failCount);
-  if (demoted) {
-    coupon.status = "demoted";
-  }
+  if (demoted) coupon.status = "demoted";
 
   return { coupon: { ...coupon }, demoted };
 }
@@ -605,6 +915,7 @@ export interface SubmitCouponInput {
   title: string;
   discountType: DiscountType;
   discountValue?: number | null;
+  maxDiscount?: number | null;
   minSpend?: number | null;
   endDate?: string | null;
   terms?: string | null;
@@ -613,8 +924,9 @@ export interface SubmitCouponInput {
 export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
   id: string;
   code: string;
-  status: "pending";
+  status: "active";
   storeName: string;
+  storeSlug: string;
 }> {
   const normalized = normalizeCode(input.code);
   const cleanCode = input.code.trim().toUpperCase();
@@ -637,6 +949,7 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
         update: {},
         create: {
           name: input.storeName.trim(),
+          slug: slugifyStore(input.storeName),
           domain,
           region: input.region,
           storeUrl: input.storeUrl?.trim() || `https://${domain}`,
@@ -647,49 +960,51 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
         where: { slug: slugifyCategory(input.categorySlug) },
       });
 
-      const existing = await prisma.coupon.findUnique({
+      const saved = await prisma.coupon.upsert({
         where: {
           coupons_store_normalized_code_key: {
             storeId: store.id,
             normalizedCode: normalized,
           },
         },
-      });
-
-      if (existing) {
-        return {
-          id: existing.id,
-          code: existing.code,
-          status: "pending",
-          storeName: store.name,
-        };
-      }
-
-      const created = await prisma.coupon.create({
-        data: {
+        update: {
+          title: input.title.trim(),
+          terms: input.terms?.trim() || null,
+          endDate: input.endDate ? new Date(input.endDate) : null,
+          isOngoing: !input.endDate,
+          status: "active",
+          fetchedAt: new Date(),
+        },
+        create: {
           storeId: store.id,
           categoryId: category?.id ?? null,
           code: cleanCode,
           normalizedCode: normalized,
+          offerType: "code",
           title: input.title.trim(),
           terms: input.terms?.trim() || null,
           discountType: input.discountType,
           discountValue: input.discountValue ?? null,
+          maxDiscount: input.maxDiscount ?? null,
           minSpend: input.minSpend ?? null,
           region: input.region,
           url: input.storeUrl?.trim() || store.storeUrl,
-          sourceNetwork: "community",
+          sourceName: "manual",
           endDate: input.endDate ? new Date(input.endDate) : null,
           isOngoing: !input.endDate,
-          status: "pending",
+          status: "active",
+          successCount: 1,
+          failCount: 0,
+          lastVerifiedAt: new Date(),
         },
       });
 
       return {
-        id: created.id,
-        code: created.code,
-        status: "pending",
+        id: saved.id,
+        code: saved.code,
+        status: "active",
         storeName: store.name,
+        storeSlug: store.slug,
       };
     } catch {
       // Fall back to memory
@@ -702,15 +1017,18 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
       s.domain.toLowerCase() === domain ||
       s.name.toLowerCase() === input.storeName.trim().toLowerCase()
   );
-
   if (!store) {
     store = {
       id: `store_${mem.stores.length + 1}`,
       name: input.storeName.trim(),
+      slug: slugifyStore(input.storeName),
       domain,
       region: input.region,
       logoUrl: null,
       storeUrl: input.storeUrl?.trim() || `https://${domain}`,
+      cashbackPortals: [],
+      stackingNote: null,
+      lastExternalFetchAt: null,
     };
     mem.stores.push(store);
   }
@@ -719,48 +1037,53 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
     (c) => c.storeId === store.id && c.normalizedCode === normalized
   );
   if (existing) {
+    existing.status = "active";
+    existing.title = input.title.trim();
     return {
       id: existing.id,
       code: existing.code,
-      status: "pending",
+      status: "active",
       storeName: store.name,
+      storeSlug: store.slug,
     };
   }
 
-  const category = mem.categories.find(
-    (c) => c.slug === slugifyCategory(input.categorySlug)
-  ) ?? null;
-
-  const id = `cpn_sub_${Date.now()}`;
-  mem.coupons.push({
+  const category =
+    mem.categories.find((c) => c.slug === slugifyCategory(input.categorySlug)) ?? null;
+  const id = `cpn_manual_${Date.now()}`;
+  mem.coupons.unshift({
     id,
     storeId: store.id,
     categoryId: category?.id ?? null,
     code: cleanCode,
     normalizedCode: normalized,
+    offerType: "code",
     title: input.title.trim(),
     terms: input.terms?.trim() || null,
     discountType: input.discountType,
     discountValue: input.discountValue ?? null,
+    maxDiscount: input.maxDiscount ?? null,
     minSpend: input.minSpend ?? null,
     isSitewide: false,
     newUsersOnly: false,
     region: input.region,
     url: input.storeUrl?.trim() || store.storeUrl,
-    sourceNetwork: "community",
+    sourceName: "manual",
+    sourceUrl: null,
     startDate: new Date().toISOString(),
     endDate: input.endDate ? new Date(input.endDate).toISOString() : null,
     isOngoing: !input.endDate,
-    status: "pending",
-    successCount: 0,
+    status: "active",
+    successCount: 1,
     failCount: 0,
     successRate: 100,
-    totalVotes: 0,
-    lastVerifiedAt: null,
+    totalVotes: 1,
+    lastVerifiedAt: new Date().toISOString(),
     fetchedAt: new Date().toISOString(),
     store: {
       id: store.id,
       name: store.name,
+      slug: store.slug,
       domain: store.domain,
       region: store.region,
       logoUrl: store.logoUrl,
@@ -771,7 +1094,13 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
       : null,
   });
 
-  return { id, code: cleanCode, status: "pending", storeName: store.name };
+  return {
+    id,
+    code: cleanCode,
+    status: "active",
+    storeName: store.name,
+    storeSlug: store.slug,
+  };
 }
 
 export async function archiveExpiredCoupons(): Promise<number> {
@@ -781,10 +1110,7 @@ export async function archiveExpiredCoupons(): Promise<number> {
   if (prisma) {
     try {
       const result = await prisma.coupon.updateMany({
-        where: {
-          status: "active",
-          endDate: { lte: now },
-        },
+        where: { status: "active", endDate: { lte: now } },
         data: { status: "expired" },
       });
       return result.count;
@@ -805,255 +1131,259 @@ export async function archiveExpiredCoupons(): Promise<number> {
   return count;
 }
 
-export async function syncOffers(
-  offers: FeedSyncOffer[],
-  providerName: string
-): Promise<SyncResult> {
-  const now = new Date();
-  let inserted = 0;
-  let updated = 0;
-  let suspended = 0;
-  let skipped = 0;
-
+export async function getLastSyncRun(): Promise<SyncRunDTO | null> {
   const prisma = getPrismaClient();
-
   if (prisma) {
     try {
-      const categories = await prisma.category.findMany();
-      const catMap = new Map(categories.map((c) => [c.slug, c.id]));
-
-      for (const offer of offers) {
-        if (!offer.code || !offer.store) {
-          skipped++;
-          continue;
-        }
-
-        const domain = (
-          offer.store_domain ?? `${offer.store.toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`
-        ).toLowerCase();
-
-        const store = await prisma.store.upsert({
-          where: { domain },
-          update: { name: offer.store },
-          create: {
-            name: offer.store,
-            domain,
-            region: normalizeRegion(offer.region),
-            storeUrl: offer.store_url ?? `https://${domain}`,
-          },
-        });
-
-        const normalized = normalizeCode(offer.code);
-        const existing = await prisma.coupon.findUnique({
-          where: {
-            coupons_store_normalized_code_key: {
-              storeId: store.id,
-              normalizedCode: normalized,
-            },
-          },
-        });
-
-        // Immediately remove/suspend offers marked suspended by provider
-        if (offer.status === "suspended") {
-          if (existing) {
-            await prisma.coupon.update({
-              where: { id: existing.id },
-              data: { status: "suspended", fetchedAt: now },
-            });
-            suspended++;
-          } else {
-            skipped++;
-          }
-          continue;
-        }
-
-        const endDate = offer.end_date ? new Date(offer.end_date) : null;
-        const isExpired = endDate ? endDate.getTime() <= now.getTime() : false;
-        const catSlug = slugifyCategory(offer.categories?.[0] ?? "electronics");
-        const categoryId = catMap.get(catSlug) ?? null;
-
-        if (existing) {
-          await prisma.coupon.update({
-            where: { id: existing.id },
-            data: {
-              title: offer.title,
-              terms: offer.terms ?? existing.terms,
-              discountType: offer.offer_type ?? existing.discountType,
-              discountValue: offer.discount_value ?? existing.discountValue,
-              minSpend: offer.min_spend ?? existing.minSpend,
-              isSitewide: offer.is_sitewide ?? existing.isSitewide,
-              newUsersOnly: offer.new_users_only ?? existing.newUsersOnly,
-              region: normalizeRegion(offer.region ?? existing.region),
-              url: offer.url ?? existing.url,
-              endDate,
-              isOngoing: Boolean(offer.is_ongoing || !endDate),
-              status: isExpired ? "expired" : "active",
-              categoryId: categoryId ?? existing.categoryId,
-              fetchedAt: now,
-            },
-          });
-          updated++;
-        } else {
-          await prisma.coupon.create({
-            data: {
-              storeId: store.id,
-              categoryId,
-              code: offer.code.trim().toUpperCase(),
-              normalizedCode: normalized,
-              title: offer.title,
-              terms: offer.terms ?? null,
-              discountType: offer.offer_type ?? "deal",
-              discountValue: offer.discount_value ?? null,
-              minSpend: offer.min_spend ?? null,
-              isSitewide: Boolean(offer.is_sitewide),
-              newUsersOnly: Boolean(offer.new_users_only),
-              region: normalizeRegion(offer.region),
-              url: offer.url ?? store.storeUrl,
-              sourceNetwork: offer.source_network ?? providerName,
-              startDate: offer.start_date ? new Date(offer.start_date) : now,
-              endDate,
-              isOngoing: Boolean(offer.is_ongoing || !endDate),
-              status: isExpired ? "expired" : "active",
-              successCount: offer.success_count ?? 1,
-              failCount: offer.fail_count ?? 0,
-              lastVerifiedAt: now,
-              fetchedAt: now,
-            },
-          });
-          inserted++;
-        }
-      }
-
-      const archivedExpired = await archiveExpiredCoupons();
+      const last = await prisma.syncRun.findFirst({ orderBy: { createdAt: "desc" } });
+      if (!last) return null;
       return {
-        provider: providerName,
-        fetched: offers.length,
-        inserted,
-        updated,
-        suspended,
-        archivedExpired,
-        skipped,
-        syncedAt: now.toISOString(),
+        id: last.id,
+        triggerType: last.triggerType as "cron" | "manual",
+        itemsFetched: last.itemsFetched,
+        codesAdded: last.codesAdded,
+        status: last.status as "success" | "partial" | "error",
+        createdAt: last.createdAt.toISOString(),
       };
     } catch {
       // Fall back to memory
     }
   }
 
-  // In-memory sync
   const mem = getMemoryState();
-  for (const offer of offers) {
-    if (!offer.code || !offer.store) {
-      skipped++;
-      continue;
+  return mem.syncRuns[0] ?? null;
+}
+
+export async function checkManualSyncCooldown(): Promise<{
+  allowed: boolean;
+  retryAfterSeconds: number;
+  lastSyncAt: string | null;
+}> {
+  const prisma = getPrismaClient();
+  let lastManualAt: number | null = null;
+  let lastAnyAt: string | null = null;
+
+  if (prisma) {
+    try {
+      const [lastManual, lastAny] = await Promise.all([
+        prisma.syncRun.findFirst({
+          where: { triggerType: "manual" },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.syncRun.findFirst({ orderBy: { createdAt: "desc" } }),
+      ]);
+      lastManualAt = lastManual ? lastManual.createdAt.getTime() : null;
+      lastAnyAt = lastAny ? lastAny.createdAt.toISOString() : null;
+    } catch {
+      // fall through
     }
+  } else {
+    const mem = getMemoryState();
+    const lastManual = mem.syncRuns.find((r) => r.triggerType === "manual");
+    lastManualAt = lastManual ? new Date(lastManual.createdAt).getTime() : null;
+    lastAnyAt = mem.syncRuns[0]?.createdAt ?? null;
+  }
 
-    const domain = (
-      offer.store_domain ?? `${offer.store.toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`
-    ).toLowerCase();
-
-    let store = mem.stores.find((s) => s.domain === domain);
-    if (!store) {
-      store = {
-        id: `store_${mem.stores.length + 1}`,
-        name: offer.store,
-        domain,
-        region: normalizeRegion(offer.region),
-        logoUrl: null,
-        storeUrl: offer.store_url ?? `https://${domain}`,
+  if (lastManualAt !== null) {
+    const elapsed = Date.now() - lastManualAt;
+    if (elapsed < MANUAL_COOLDOWN_MS) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.ceil((MANUAL_COOLDOWN_MS - elapsed) / 1000),
+        lastSyncAt: lastAnyAt,
       };
-      mem.stores.push(store);
     }
+  }
 
-    const normalized = normalizeCode(offer.code);
-    const existing = mem.coupons.find(
-      (c) => c.storeId === store.id && c.normalizedCode === normalized
-    );
+  return { allowed: true, retryAfterSeconds: 0, lastSyncAt: lastAnyAt };
+}
 
-    if (offer.status === "suspended") {
-      if (existing) {
-        existing.status = "suspended";
-        existing.fetchedAt = now.toISOString();
-        suspended++;
-      } else {
-        skipped++;
-      }
-      continue;
-    }
+async function filterUnseenGuids(items: RawFeedItem[]): Promise<RawFeedItem[]> {
+  if (items.length === 0) return [];
+  const prisma = getPrismaClient();
 
-    const endDate = offer.end_date ?? null;
-    const isExpired = endDate ? new Date(endDate).getTime() <= now.getTime() : false;
-    const catSlug = slugifyCategory(offer.categories?.[0] ?? "electronics");
-    const category = mem.categories.find((c) => c.slug === catSlug) ?? null;
-
-    if (existing) {
-      existing.title = offer.title;
-      existing.terms = offer.terms ?? existing.terms;
-      existing.endDate = endDate;
-      existing.isOngoing = Boolean(offer.is_ongoing || !endDate);
-      existing.status = isExpired ? "expired" : "active";
-      existing.fetchedAt = now.toISOString();
-      updated++;
-    } else {
-      mem.coupons.push({
-        id: `cpn_sync_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        storeId: store.id,
-        categoryId: category?.id ?? null,
-        code: offer.code.trim().toUpperCase(),
-        normalizedCode: normalized,
-        title: offer.title,
-        terms: offer.terms ?? null,
-        discountType: (offer.offer_type as DiscountType) ?? "deal",
-        discountValue: offer.discount_value ?? null,
-        minSpend: offer.min_spend ?? null,
-        isSitewide: Boolean(offer.is_sitewide),
-        newUsersOnly: Boolean(offer.new_users_only),
-        region: normalizeRegion(offer.region),
-        url: offer.url ?? store.storeUrl,
-        sourceNetwork: offer.source_network ?? providerName,
-        startDate: offer.start_date ?? now.toISOString(),
-        endDate,
-        isOngoing: Boolean(offer.is_ongoing || !endDate),
-        status: isExpired ? "expired" : "active",
-        successCount: offer.success_count ?? 1,
-        failCount: offer.fail_count ?? 0,
-        successRate: computeSuccessRate(offer.success_count ?? 1, offer.fail_count ?? 0),
-        totalVotes: (offer.success_count ?? 1) + (offer.fail_count ?? 0),
-        lastVerifiedAt: now.toISOString(),
-        fetchedAt: now.toISOString(),
-        store: {
-          id: store.id,
-          name: store.name,
-          domain: store.domain,
-          region: store.region,
-          logoUrl: store.logoUrl,
-          storeUrl: store.storeUrl,
-        },
-        category: category
-          ? { id: category.id, name: category.name, slug: category.slug }
-          : null,
+  if (prisma) {
+    try {
+      const guids = items.map((i) => i.sourceGuid);
+      const existing = await prisma.syncItem.findMany({
+        where: { sourceGuid: { in: guids } },
+        select: { sourceGuid: true },
       });
-      inserted++;
+      const seen = new Set(existing.map((e) => e.sourceGuid));
+      return items.filter((i) => !seen.has(i.sourceGuid));
+    } catch {
+      // fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  return items.filter((i) => !mem.syncItems.has(i.sourceGuid));
+}
+
+async function markGuidsProcessed(items: RawFeedItem[]): Promise<void> {
+  if (items.length === 0) return;
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      await prisma.syncItem.createMany({
+        data: items.map((i) => ({
+          sourceGuid: i.sourceGuid,
+          sourceName: i.sourceName,
+        })),
+        skipDuplicates: true,
+      });
+      return;
+    } catch {
+      // fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  for (const i of items) mem.syncItems.add(i.sourceGuid);
+}
+
+/**
+ * Multi-source sync pipeline:
+ * 1. Fetches RedFlagDeals (JSON -> RSS fallback), DealNews + Extra RSS, and YouTube (if API key set).
+ * 2. Deduplicates against sync_items so posts/videos are never parsed twice.
+ * 3. Runs 2-stage Regex + Free LLM extractor.
+ * 4. Upserts deduplicated coupons on (store_id, normalized_code) & archives expired codes.
+ * 5. Logs the run in sync_runs (also keeps Supabase Free active!).
+ */
+export async function runMultiSourceSync(
+  triggerType: "cron" | "manual"
+): Promise<SyncSummary> {
+  const providers = [
+    new RedFlagDealsProvider(),
+    new DealNewsRssProvider(),
+    new YouTubeCreatorProvider(),
+  ];
+
+  const sourceSummaries: SyncSummary["sources"] = [];
+  let totalFetched = 0;
+  let totalAdded = 0;
+  let totalUpdated = 0;
+  let hadError = false;
+
+  for (const provider of providers) {
+    try {
+      const result = await provider.fetch();
+      const rawItems = result.rawItems ?? [];
+      const unseenItems = await filterUnseenGuids(rawItems);
+      const extracted =
+        unseenItems.length > 0 ? await extractOffersFromFeedItems(unseenItems) : [];
+
+      const { added, updated } = await upsertExtractedOffers(extracted);
+      await markGuidsProcessed(unseenItems);
+
+      totalFetched += rawItems.length;
+      totalAdded += added;
+      totalUpdated += updated;
+      sourceSummaries.push({
+        name: provider.name,
+        fetched: rawItems.length,
+        added,
+      });
+    } catch (err) {
+      hadError = true;
+      sourceSummaries.push({
+        name: provider.name,
+        fetched: 0,
+        added: 0,
+        error: err instanceof Error ? err.message : "Fetch failed",
+      });
     }
   }
 
   const archivedExpired = await archiveExpiredCoupons();
+  const now = new Date();
+  const runStatus = hadError ? "partial" : "success";
+
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      await prisma.syncRun.create({
+        data: {
+          triggerType,
+          itemsFetched: totalFetched,
+          codesAdded: totalAdded,
+          status: runStatus,
+        },
+      });
+    } catch {
+      // fall back to memory
+    }
+  } else {
+    const mem = getMemoryState();
+    mem.syncRuns.unshift({
+      id: `sync_${Date.now()}`,
+      triggerType,
+      itemsFetched: totalFetched,
+      codesAdded: totalAdded,
+      status: runStatus,
+      createdAt: now.toISOString(),
+    });
+  }
+
   return {
-    provider: providerName,
-    fetched: offers.length,
-    inserted,
-    updated,
-    suspended,
+    triggerType,
+    itemsFetched: totalFetched,
+    codesAdded: totalAdded,
+    codesUpdated: totalUpdated,
     archivedExpired,
-    skipped,
-    syncedAt: now.toISOString(),
+    sources: sourceSummaries,
+    lastSyncAt: now.toISOString(),
   };
 }
 
-export async function syncFromProvider(
-  provider: CouponProvider,
-  options?: CouponProviderFetchOptions
-): Promise<SyncResult> {
-  const offers = await provider.fetchOffers(options);
-  return syncOffers(offers, provider.name);
+export async function savePushSubscription(input: {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  couponId: string;
+  notifyAt: string;
+}): Promise<{ id: string; notifyAt: string }> {
+  const prisma = getPrismaClient();
+  if (prisma) {
+    try {
+      const sub = await prisma.pushSubscription.upsert({
+        where: {
+          push_sub_endpoint_coupon_key: {
+            endpoint: input.endpoint,
+            couponId: input.couponId,
+          },
+        },
+        update: {
+          p256dh: input.p256dh,
+          auth: input.auth,
+          notifyAt: new Date(input.notifyAt),
+          sentAt: null,
+        },
+        create: {
+          endpoint: input.endpoint,
+          p256dh: input.p256dh,
+          auth: input.auth,
+          couponId: input.couponId,
+          notifyAt: new Date(input.notifyAt),
+        },
+      });
+      return { id: sub.id, notifyAt: sub.notifyAt.toISOString() };
+    } catch {
+      // fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const id = `push_${Date.now()}`;
+  mem.pushSubscriptions.push({
+    id,
+    endpoint: input.endpoint,
+    p256dh: input.p256dh,
+    auth: input.auth,
+    couponId: input.couponId,
+    notifyAt: input.notifyAt,
+    sentAt: null,
+  });
+  return { id, notifyAt: input.notifyAt };
 }

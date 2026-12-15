@@ -18,6 +18,7 @@ export interface CopiedCouponSession {
 }
 
 type CouponUpdateListener = (coupon: CouponDTO, demoted: boolean) => void;
+type SyncCompleteListener = () => void;
 
 interface AppContextValue {
   region: Region;
@@ -30,20 +31,27 @@ interface AppContextValue {
   pinnedStoreDomains: string[];
   togglePinnedStore: (domain: string) => void;
   isStorePinned: (domain: string) => boolean;
+  isCouponTried: (couponId: string) => boolean;
   lastCopied: CopiedCouponSession | null;
   showReturnPrompt: boolean;
   registerCopy: (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => void;
   dismissReturnPrompt: () => void;
-  openFeedbackForCoupon: (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => void;
   submitVerification: (
     couponId: string,
     worked: boolean,
     failureReason?: FailureReason | null
   ) => Promise<{ coupon: CouponDTO; demoted: boolean } | null>;
   subscribeCouponUpdate: (listener: CouponUpdateListener) => () => void;
+  lastSyncAt: string | null;
+  refreshingFeeds: boolean;
+  refreshMessage: string | null;
+  triggerManualRefresh: () => Promise<void>;
+  subscribeSyncComplete: (listener: SyncCompleteListener) => () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const TRIED_TTL_MS = 30 * 60 * 1000; // 30-minute session TTL
 
 const STORAGE_KEYS = {
   region: "codecheck:region",
@@ -51,6 +59,7 @@ const STORAGE_KEYS = {
   savedCoupons: "codecheck:saved_coupons",
   pinnedStores: "codecheck:pinned_stores",
   lastCopied: "codecheck:last_copied",
+  triedMap: "codecheck:tried_map",
 };
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
@@ -58,11 +67,16 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [savedCouponIds, setSavedCouponIds] = useState<string[]>([]);
   const [pinnedStoreDomains, setPinnedStoreDomains] = useState<string[]>([]);
+  const [triedMap, setTriedMap] = useState<Record<string, number>>({});
   const [lastCopied, setLastCopied] = useState<CopiedCouponSession | null>(null);
   const [showReturnPrompt, setShowReturnPrompt] = useState(false);
-  const [listeners] = useState(() => new Set<CouponUpdateListener>());
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [refreshingFeeds, setRefreshingFeeds] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
-  // Hydrate client preferences from localStorage / sessionStorage
+  const [listeners] = useState(() => new Set<CouponUpdateListener>());
+  const [syncListeners] = useState(() => new Set<SyncCompleteListener>());
+
   useEffect(() => {
     try {
       const storedRegion = localStorage.getItem(STORAGE_KEYS.region) as Region | null;
@@ -95,40 +109,58 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         if (Array.isArray(parsed)) setPinnedStoreDomains(parsed);
       }
 
+      const rawTried = sessionStorage.getItem(STORAGE_KEYS.triedMap);
+      if (rawTried) {
+        const parsed = JSON.parse(rawTried) as Record<string, number>;
+        const now = Date.now();
+        const fresh: Record<string, number> = {};
+        for (const [id, ts] of Object.entries(parsed)) {
+          if (typeof ts === "number" && now - ts < TRIED_TTL_MS) {
+            fresh[id] = ts;
+          }
+        }
+        setTriedMap(fresh);
+      }
+
       const rawCopied = sessionStorage.getItem(STORAGE_KEYS.lastCopied);
       if (rawCopied) {
         const parsed = JSON.parse(rawCopied) as CopiedCouponSession;
-        if (parsed?.couponId && Date.now() - parsed.copiedAt < 1000 * 60 * 30) {
+        if (parsed?.couponId && Date.now() - parsed.copiedAt < TRIED_TTL_MS) {
           setLastCopied(parsed);
         }
       }
     } catch {
-      // Ignore storage errors in private browsing
+      // Ignore storage errors
     }
 
-    // Register lightweight PWA service worker
+    // Fetch last sync timestamp for header Refresh button
+    fetch("/api/sync/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.lastSyncAt) setLastSyncAt(d.lastSyncAt);
+      })
+      .catch(() => undefined);
+
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
   }, []);
 
-  // Smart Return-to-App Feedback Loop via visibilitychange
+  // Return-to-app feedback loop via visibilitychange
   useEffect(() => {
     let wasHidden = false;
-
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         wasHidden = true;
         return;
       }
-
       if (document.visibilityState === "visible" && wasHidden) {
         wasHidden = false;
         try {
           const raw = sessionStorage.getItem(STORAGE_KEYS.lastCopied);
           if (!raw) return;
           const parsed = JSON.parse(raw) as CopiedCouponSession;
-          if (parsed?.couponId && Date.now() - parsed.copiedAt < 1000 * 60 * 30) {
+          if (parsed?.couponId && Date.now() - parsed.copiedAt < TRIED_TTL_MS) {
             setLastCopied(parsed);
             setShowReturnPrompt(true);
           }
@@ -195,13 +227,23 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   const registerCopy = useCallback(
     (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => {
+      const now = Date.now();
       const entry: CopiedCouponSession = {
         couponId: coupon.id,
         code: coupon.code,
         storeName: coupon.storeName,
-        copiedAt: Date.now(),
+        copiedAt: now,
       };
       setLastCopied(entry);
+      setTriedMap((prev) => {
+        const next: Record<string, number> = { ...prev, [coupon.id]: now };
+        try {
+          sessionStorage.setItem(STORAGE_KEYS.triedMap, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
       try {
         sessionStorage.setItem(STORAGE_KEYS.lastCopied, JSON.stringify(entry));
       } catch {
@@ -209,14 +251,6 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       }
     },
     []
-  );
-
-  const openFeedbackForCoupon = useCallback(
-    (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => {
-      registerCopy(coupon);
-      setShowReturnPrompt(true);
-    },
-    [registerCopy]
   );
 
   const dismissReturnPrompt = useCallback(() => {
@@ -237,6 +271,16 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       };
     },
     [listeners]
+  );
+
+  const subscribeSyncComplete = useCallback(
+    (listener: SyncCompleteListener) => {
+      syncListeners.add(listener);
+      return () => {
+        syncListeners.delete(listener);
+      };
+    },
+    [syncListeners]
   );
 
   const submitVerification = useCallback(
@@ -265,6 +309,42 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     [listeners]
   );
 
+  const triggerManualRefresh = useCallback(async () => {
+    if (refreshingFeeds) return;
+    setRefreshingFeeds(true);
+    setRefreshMessage(null);
+    try {
+      const res = await fetch("/api/sync/manual", { method: "POST" });
+      const data = await res.json();
+      if (res.status === 429) {
+        setRefreshMessage(data.error ?? "Recently refreshed. Try again in a few minutes.");
+      } else if (res.ok) {
+        if (data.lastSyncAt) setLastSyncAt(data.lastSyncAt);
+        setRefreshMessage(
+          data.codesAdded > 0
+            ? `Added ${data.codesAdded} new code${data.codesAdded === 1 ? "" : "s"}`
+            : "Feeds up to date"
+        );
+        syncListeners.forEach((fn) => fn());
+      } else {
+        setRefreshMessage("Refresh failed — using cached codes");
+      }
+    } catch {
+      setRefreshMessage("Offline — using cached codes");
+    } finally {
+      setRefreshingFeeds(false);
+      setTimeout(() => setRefreshMessage(null), 3500);
+    }
+  }, [refreshingFeeds, syncListeners]);
+
+  const isCouponTried = useCallback(
+    (couponId: string) => {
+      const ts = triedMap[couponId];
+      return Boolean(ts && Date.now() - ts < TRIED_TTL_MS);
+    },
+    [triedMap]
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       region,
@@ -277,13 +357,18 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       pinnedStoreDomains,
       togglePinnedStore,
       isStorePinned: (domain) => pinnedStoreDomains.includes(domain.toLowerCase()),
+      isCouponTried,
       lastCopied,
       showReturnPrompt,
       registerCopy,
       dismissReturnPrompt,
-      openFeedbackForCoupon,
       submitVerification,
       subscribeCouponUpdate,
+      lastSyncAt,
+      refreshingFeeds,
+      refreshMessage,
+      triggerManualRefresh,
+      subscribeSyncComplete,
     }),
     [
       region,
@@ -294,13 +379,18 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       toggleSavedCoupon,
       pinnedStoreDomains,
       togglePinnedStore,
+      isCouponTried,
       lastCopied,
       showReturnPrompt,
       registerCopy,
       dismissReturnPrompt,
-      openFeedbackForCoupon,
       submitVerification,
       subscribeCouponUpdate,
+      lastSyncAt,
+      refreshingFeeds,
+      refreshMessage,
+      triggerManualRefresh,
+      subscribeSyncComplete,
     ]
   );
 

@@ -9,7 +9,9 @@ export async function GET(
 ) {
   try {
     const { domain } = await context.params;
-    const data = await getStoreWithCoupons(decodeURIComponent(domain));
+    const data = await getStoreWithCoupons(decodeURIComponent(domain), {
+      fetchExternal: true,
+    });
 
     if (!data) {
       return NextResponse.json({ error: "Store not found" }, { status: 404 });

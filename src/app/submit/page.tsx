@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, Send } from "lucide-react";
 import {
   CATEGORIES_LIST,
@@ -13,11 +14,12 @@ export default function SubmitPage() {
   const [storeName, setStoreName] = useState("");
   const [storeUrl, setStoreUrl] = useState("");
   const [categorySlug, setCategorySlug] = useState("electronics");
-  const [region, setRegion] = useState<Region>("Global");
+  const [region, setRegion] = useState<Region>("CA");
   const [code, setCode] = useState("");
   const [title, setTitle] = useState("");
   const [discountType, setDiscountType] = useState<DiscountType>("percent");
   const [discountValue, setDiscountValue] = useState("");
+  const [maxDiscount, setMaxDiscount] = useState("");
   const [minSpend, setMinSpend] = useState("");
   const [endDate, setEndDate] = useState("");
   const [terms, setTerms] = useState("");
@@ -27,6 +29,7 @@ export default function SubmitPage() {
   const [submitted, setSubmitted] = useState<{
     code: string;
     storeName: string;
+    storeSlug: string;
   } | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -47,9 +50,10 @@ export default function SubmitPage() {
           title,
           discountType,
           discountValue:
-            discountType === "free_shipping" || !discountValue
+            discountType === "free_ship" || !discountValue
               ? null
               : Number.parseFloat(discountValue),
+          maxDiscount: maxDiscount ? Number.parseFloat(maxDiscount) : null,
           minSpend: minSpend ? Number.parseFloat(minSpend) : null,
           endDate: endDate || null,
           terms: terms.trim() || null,
@@ -66,17 +70,19 @@ export default function SubmitPage() {
       setSubmitted({
         code: data.submission.code,
         storeName: data.submission.storeName,
+        storeSlug: data.submission.storeSlug,
       });
       setStoreName("");
       setStoreUrl("");
       setCode("");
       setTitle("");
       setDiscountValue("");
+      setMaxDiscount("");
       setMinSpend("");
       setEndDate("");
       setTerms("");
     } catch {
-      setError("Network error while submitting code.");
+      setError("Network error while saving code.");
     } finally {
       setSubmitting(false);
     }
@@ -89,14 +95,10 @@ export default function SubmitPage() {
       <main className="mx-auto max-w-xl px-3.5 pt-4">
         <div className="mb-4">
           <h1 className="text-base font-bold text-zinc-950 dark:text-zinc-50">
-            Submit a Coupon Code
+            Save a Promo Code
           </h1>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Share a working promo code. Submissions enter a{" "}
-            <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-300">
-              pending
-            </span>{" "}
-            queue for verification before going live.
+            Add personal, newsletter, or email promo codes directly into CodeCheck so they&apos;re ready before checkout.
           </p>
         </div>
 
@@ -105,12 +107,18 @@ export default function SubmitPage() {
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div className="text-xs">
               <p className="font-semibold">
-                Submitted{" "}
-                <span className="font-mono">{submitted.code}</span> for{" "}
+                Saved <span className="font-mono">{submitted.code}</span> for{" "}
                 {submitted.storeName}
               </p>
-              <p className="mt-0.5 opacity-80">
-                Status: pending review. Thanks for helping keep CodeCheck accurate.
+              <p className="mt-0.5 opacity-90">
+                It&apos;s now live on the{" "}
+                <Link
+                  href={`/stores/${encodeURIComponent(submitted.storeSlug)}`}
+                  className="font-semibold underline"
+                >
+                  {submitted.storeName} store page
+                </Link>
+                .
               </p>
             </div>
           </div>
@@ -197,9 +205,9 @@ export default function SubmitPage() {
                 onChange={(e) => setRegion(e.target.value as Region)}
                 className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
               >
-                <option value="Global">Global</option>
                 <option value="CA">Canada (CA)</option>
                 <option value="US">United States (US)</option>
+                <option value="Global">Global</option>
               </select>
             </div>
           </div>
@@ -216,9 +224,8 @@ export default function SubmitPage() {
               >
                 <option value="percent">% Off</option>
                 <option value="fixed">$ Off</option>
-                <option value="free_shipping">Free Shipping</option>
+                <option value="free_ship">Free Shipping</option>
                 <option value="bogo">BOGO</option>
-                <option value="deal">Special Deal</option>
               </select>
             </div>
 
@@ -230,7 +237,7 @@ export default function SubmitPage() {
                 type="number"
                 step="any"
                 min="0"
-                disabled={discountType === "free_shipping"}
+                disabled={discountType === "free_ship"}
                 value={discountValue}
                 onChange={(e) => setDiscountValue(e.target.value)}
                 placeholder={discountType === "percent" ? "e.g. 20" : "e.g. 15"}
@@ -239,7 +246,7 @@ export default function SubmitPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
                 Min. Spend ($)
@@ -250,7 +257,22 @@ export default function SubmitPage() {
                 min="0"
                 value={minSpend}
                 onChange={(e) => setMinSpend(e.target.value)}
-                placeholder="Optional (e.g. 50)"
+                placeholder="50"
+                className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                Max Cap ($)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={maxDiscount}
+                onChange={(e) => setMaxDiscount(e.target.value)}
+                placeholder="100"
                 className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
               />
             </div>
@@ -263,7 +285,7 @@ export default function SubmitPage() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
+                className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 text-sm text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
               />
             </div>
           </div>
@@ -283,7 +305,7 @@ export default function SubmitPage() {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-              Terms & Exclusions (optional)
+              Terms &amp; Exclusions (optional)
             </label>
             <textarea
               rows={2}
@@ -300,7 +322,7 @@ export default function SubmitPage() {
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
           >
             <Send className="h-4 w-4" />
-            {submitting ? "Submitting…" : "Submit Code for Verification"}
+            {submitting ? "Saving…" : "Save Promo Code"}
           </button>
         </form>
       </main>

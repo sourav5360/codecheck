@@ -1,13 +1,17 @@
--- CodeCheck PostgreSQL Schema (Compatible with Supabase & vanilla PostgreSQL)
--- Includes deduplication unique index on (store_id, normalized_code) and expiry/filtering indexes.
+-- CodeCheck PostgreSQL Schema for Supabase Free ($0/mo)
+-- Includes deduplication unique index on (store_id, normalized_code), sync tracking, and Web Push alerts.
 
 CREATE TABLE IF NOT EXISTS stores (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
   domain TEXT NOT NULL UNIQUE,
   region TEXT NOT NULL DEFAULT 'Global',
   logo_url TEXT,
-  store_url TEXT NOT NULL
+  store_url TEXT NOT NULL,
+  cashback_portals_json TEXT,
+  stacking_note TEXT,
+  last_external_fetch_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_stores_region ON stores(region);
@@ -24,16 +28,19 @@ CREATE TABLE IF NOT EXISTS coupons (
   category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
   code TEXT NOT NULL,
   normalized_code TEXT NOT NULL,
+  offer_type TEXT NOT NULL DEFAULT 'code', -- 'code' | 'deal'
   title TEXT NOT NULL,
   terms TEXT,
-  discount_type TEXT NOT NULL, -- 'percent' | 'fixed' | 'free_shipping' | 'bogo' | 'deal'
+  discount_type TEXT NOT NULL, -- 'percent' | 'fixed' | 'free_ship' | 'bogo'
   discount_value DOUBLE PRECISION,
+  max_discount DOUBLE PRECISION,
   min_spend DOUBLE PRECISION,
   is_sitewide BOOLEAN NOT NULL DEFAULT FALSE,
   new_users_only BOOLEAN NOT NULL DEFAULT FALSE,
   region TEXT NOT NULL DEFAULT 'Global', -- 'CA' | 'US' | 'Global'
   url TEXT,
-  source_network TEXT NOT NULL DEFAULT 'seed',
+  source_name TEXT NOT NULL DEFAULT 'manual', -- 'discountdb' | 'rfd' | 'dealnews' | 'youtube' | 'manual' | 'seed'
+  source_url TEXT,
   start_date TIMESTAMPTZ,
   end_date TIMESTAMPTZ,
   is_ongoing BOOLEAN NOT NULL DEFAULT FALSE,
@@ -48,7 +55,28 @@ CREATE TABLE IF NOT EXISTS coupons (
 CREATE INDEX IF NOT EXISTS idx_coupons_status_end_date ON coupons(status, end_date);
 CREATE INDEX IF NOT EXISTS idx_coupons_region_status ON coupons(region, status);
 CREATE INDEX IF NOT EXISTS idx_coupons_category_id ON coupons(category_id);
+CREATE INDEX IF NOT EXISTS idx_coupons_offer_type_status ON coupons(offer_type, status);
 CREATE INDEX IF NOT EXISTS idx_coupons_last_verified_at ON coupons(last_verified_at);
+
+CREATE TABLE IF NOT EXISTS sync_items (
+  id TEXT PRIMARY KEY,
+  source_guid TEXT NOT NULL UNIQUE,
+  source_name TEXT NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_items_source ON sync_items(source_name, processed_at DESC);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id TEXT PRIMARY KEY,
+  trigger_type TEXT NOT NULL, -- 'cron' | 'manual'
+  items_fetched INTEGER NOT NULL DEFAULT 0,
+  codes_added INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'success',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_runs_created ON sync_runs(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS verification_logs (
   id TEXT PRIMARY KEY,
@@ -59,3 +87,16 @@ CREATE TABLE IF NOT EXISTS verification_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_verification_logs_coupon_created ON verification_logs(coupon_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY,
+  endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  coupon_id TEXT NOT NULL REFERENCES coupons(id) ON DELETE CASCADE,
+  notify_at TIMESTAMPTZ NOT NULL,
+  sent_at TIMESTAMPTZ,
+  CONSTRAINT push_sub_endpoint_coupon_key UNIQUE (endpoint, coupon_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_notify ON push_subscriptions(notify_at, sent_at);

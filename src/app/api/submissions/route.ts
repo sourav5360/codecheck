@@ -13,8 +13,9 @@ const submitSchema = z.object({
     .min(2, "Code must be at least 2 characters")
     .max(40, "Code is too long"),
   title: z.string().trim().min(4, "Short title is required").max(140),
-  discountType: z.enum(["percent", "fixed", "free_shipping", "bogo", "deal"]),
+  discountType: z.enum(["percent", "fixed", "free_ship", "bogo"]),
   discountValue: z.number().positive().max(10000).nullable().optional(),
+  maxDiscount: z.number().positive().max(10000).nullable().optional(),
   minSpend: z.number().nonnegative().max(50000).nullable().optional(),
   endDate: z.string().nullable().optional(),
   terms: z.string().trim().max(600).nullable().optional(),
@@ -40,14 +41,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         submission: result,
-        message: "Code submitted for verification (pending review).",
+        message: "Code saved and live in CodeCheck.",
       },
       { status: 201 }
     );
   } catch (error) {
     console.error("POST /api/submissions error:", error);
     return NextResponse.json(
-      { error: "Failed to submit coupon" },
+      { error: "Failed to save coupon" },
       { status: 500 }
     );
   }

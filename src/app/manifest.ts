@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "CodeCheck — Verified Coupon Codes",
     short_name: "CodeCheck",
     description:
-      "Fast, clutter-free coupon codes with live verification rates and expiry tracking.",
+      "Fast, minimalist, mobile-first coupon codes aggregated from open sources with live verification and expiry tracking.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",
@@ -32,5 +32,14 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
     ],
+    share_target: {
+      action: "/share",
+      method: "GET",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+      },
+    },
   };
 }

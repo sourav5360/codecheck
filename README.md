@@ -1,118 +1,57 @@
-# CodeCheck
+# CodeCheck ($0/Month Coupon PWA)
 
-Fast, minimalist, mobile-first Progressive Web App (PWA) for verified coupon codes with live expiry tracking. No ads, no pop-ups, no fake "reveal code" modals, and no account required.
+Fast, minimalist, mobile-first Progressive Web App (PWA) designed to run for **$0/month** on **Vercel Hobby + Supabase Free** (or Netlify Free). Aggregates live coupon codes from 4 free open sources, extracts structured codes & expiry dates via a 2-stage regex + free LLM pipeline, and provides a clutter-free checkout companion.
+
+## Live Demo
+- **Production PWA:** https://codecheck-pwa.netlify.app
 
 ## Features
 
-- **Mobile-First PWA:** Built-in Next.js Web App Manifest (`src/app/manifest.ts`) with `display: "standalone"`, 192x192 & 512x512 icons, iOS/Android safe-area styling, service worker (`public/sw.js`), and Light/Dark mode.
-- **Clutter-Free Scannable Cards (Max 5 Data Points):** Discount badge, Store + 1-line title, max 2 eligibility pills, trust & 3-state expiry line, and 1-tap `Copy Code` -> `Copied ✓` action row with collapsible `Terms`.
-- **3-State Expiry System:**
-  - `>48h remaining`: Exact date (`Expires Dec 31, 2026`)
-  - `<48h remaining`: Live amber/red countdown (`Ends in 5h 20m`)
-  - `No end date`: Explicit label (`Ongoing · Checked daily`)
-  - Auto-excludes expired codes from active feeds (`end_date IS NULL OR end_date > NOW()`) and places recently expired codes in a collapsed **"Recently Expired (May Still Work)"** accordion on individual store pages.
-- **Standalone Verification Engine:**
-  - Smart return-to-app feedback prompt (`visibilitychange` + inline card bar): *"Did `SAVE20` work?"* with `[Yes]` / `[No]` and 1-tap failure reasons (`Expired`, `Min. spend`, `Invalid`).
-  - Automatic demotion of codes that drop below **40% success after 5+ votes**.
-  - Incremental feed sync (`new`, `updated`, `suspended`) with `(store_id, normalized_code)` deduplication.
-- **Zero-Login Personalization:** Pinned stores and bookmarked codes stored locally in `localStorage`.
+- **$0/Month Infrastructure:**
+  - `vercel.json` runs `GET /api/sync` **once per day (`0 12 * * *`)** — stays within Vercel Hobby's 1x/day cron limit and keeps Supabase Free from pausing after 7 days of inactivity.
+  - Header **Refresh** button calls `POST /api/sync/manual` on demand (5-minute cooldown).
+- **4 Free Multi-Source Providers (`src/lib/providers/`):**
+  1. **DiscountDB Open API** (`db.joinsyrup.com/api/v1`) — on-demand per-store lookup cached 6 hours in PostgreSQL; fails silently on timeout/rate-limit.
+  2. **RedFlagDeals JSON + RSS (Canada)** — primary `rfd-fyi.pages.dev/topics.json` with automatic fallback to `forums.redflagdeals.com/feed/forum/9`.
+  3. **DealNews + Custom RSS (US/Global)** — DealNews RSS + any comma-separated `EXTRA_RSS_FEEDS`.
+  4. **YouTube Creator Codes** — optional (`YOUTUBE_API_KEY`), capped at ≤5 `search.list` calls + 1 batched `videos.list` call (up to 50 IDs) per sync.
+- **Two-Stage Code & Expiry Extractor (`src/lib/extractor/`):**
+  - **Stage 1:** Fast regex pre-parser for promo codes, `%`/`$` discounts, min spend, max cap, and expiry dates.
+  - **Stage 2:** Batched OpenAI-compatible free LLM extractor (Groq / OpenRouter `:free`) with automatic fallback to Stage 1 if unset or HTTP 429.
+- **Mobile-First PWA & Checkout Tools:**
+  - **Codes Only** toggle (ON by default), **Session "Tried" Memory** (30-min TTL), collapsible **Details** (Terms + original source link), and **Return-to-App Feedback Loop** (`visibilitychange`) with auto-demotion below 40% after 5+ votes.
+  - **Store Page Power Tools:** **Cart-Total Savings Ranker** (`Cart total: $___` filters by `min_spend`, computes exact `$` savings respecting `max_discount`, re-sorts), **Cashback & Stacking** bar, **Recently Expired (May Still Work)** drawer, and **1-Tap Reddit (30d) / RedFlagDeals (30d)** fallback search.
+  - **Share-to-Check (`Web Share Target`):** Share any shopping URL from your phone browser to CodeCheck (`/share`) to jump straight to that store's codes or 1-tap community search.
+  - **Offline Cache & Expiry Alerts:** Service worker (`public/sw.js`) caches app shell + read-only feeds; optional 24h Web Push expiry alerts in `Saved`.
 
 ---
 
-## Quick Start (Local Development)
+## $0/Month Deployment Guide (Vercel Hobby + Supabase Free)
 
-### 1. Install Dependencies
+### 1. Create a Free Supabase Database
+1. Sign up at [supabase.com](https://supabase.com) and create a Free-tier project.
+2. Copy the PostgreSQL connection string (`Settings -> Database -> Connection string -> URI`).
+3. Apply the schema via Prisma OR paste [`prisma/schema.sql`](prisma/schema.sql) directly into the Supabase SQL Editor:
+   ```bash
+   bun install
+   bun run db:generate
+   bun run db:push
+   bun run db:seed
+   ```
 
+### 2. Deploy to Vercel Hobby ($0/mo)
+1. Import `https://github.com/sourav5360/codecheck` in [vercel.com](https://vercel.com).
+2. Add environment variables from [`.env.example`](.env.example):
+   - **Required for persistent DB:** `DATABASE_URL`, `CRON_SECRET`
+   - **Optional free LLM extractor:** `LLM_BASE_URL` (e.g., `https://api.groq.com/openai/v1`), `LLM_API_KEY`, `LLM_MODEL`
+   - **Optional YouTube codes:** `YOUTUBE_API_KEY`
+   - **Optional Web Push:** `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+3. Deploy! `vercel.json` automatically enables the daily `0 12 * * *` sync cron.
+
+### 3. Local Development
 ```bash
 bun install
-# or: npm install
-```
-
-### 2. Configure Environment (Optional for Demo Mode)
-
-```bash
 cp .env.example .env
-```
-
-- **Instant Demo Mode:** If `DATABASE_URL` is left unset, CodeCheck automatically boots with an in-memory repository seeded with **60 realistic coupons across 16 CA/US/Global stores and all 8 categories** — fully supporting search, filters, voting, auto-demotion, code submission, and feed sync out of the box.
-- **PostgreSQL Mode (Recommended for Production / Supabase):** Set `DATABASE_URL` in `.env`, then push the schema and run the seed script:
-
-```bash
-bun run db:generate
-bun run db:push
-bun run db:seed
-```
-
-> A standalone SQL version of the schema is also included at [`prisma/schema.sql`](prisma/schema.sql) for direct import into the Supabase SQL Editor.
-
-### 3. Run the App
-
-```bash
 bun run dev
-# or: npm run dev
 ```
-
-Open [http://localhost:3000](http://localhost:3000).
-
----
-
-## Plugging In a Live Coupon API Key
-
-CodeCheck uses a modular `CouponProvider` adapter interface (`src/lib/providers/types.ts`) with two built-in adapters:
-
-1. `MockSeedAdapter` (`src/lib/providers/mock-seed-adapter.ts`) — default when no API key is configured.
-2. `LiveFeedAdapter` (`src/lib/providers/live-feed-adapter.ts`) — standardized JSON adapter compatible with **LinkMyDeals** and **CouponAPI.org** fields (`store`, `title`, `code`, `offer_type`, `categories`, `region`, `terms`, `url`, `start_date`, `end_date`, `status`).
-
-### Steps to Enable Live Feed Sync
-
-1. Add your provider credentials to `.env` (or Vercel Project Environment Variables):
-   ```env
-   COUPON_FEED_API_URL="https://feed.linkmydeals.com/getOffers/"
-   COUPON_FEED_API_KEY="your_api_key_here"
-   COUPON_FEED_PROVIDER_NAME="linkmydeals"
-   CRON_SECRET="a_strong_random_secret"
-   ```
-2. Trigger a manual sync:
-   ```bash
-   curl -X POST http://localhost:3000/api/sync \
-     -H "Authorization: Bearer $CRON_SECRET" \
-     -H "Content-Type: application/json" \
-     -d '{"source": "live"}'
-   ```
-3. You can also push incremental offer batches directly to `POST /api/sync`:
-   ```json
-   {
-     "provider": "partner-webhook",
-     "offers": [
-       {
-         "store": "Best Buy Canada",
-         "store_domain": "bestbuy.ca",
-         "title": "15% off audio accessories",
-         "code": "AUDIO15CA",
-         "status": "suspended"
-       }
-     ]
-   }
-   ```
-   Offers with `"status": "suspended"` are immediately removed from active feeds.
-
----
-
-## Deploying to Vercel
-
-1. Push this repository to GitHub and import into Vercel.
-2. Set `DATABASE_URL` (e.g., Supabase or Neon PostgreSQL) and optionally `COUPON_FEED_API_URL`, `COUPON_FEED_API_KEY`, and `CRON_SECRET`.
-3. `vercel.json` automatically schedules a Vercel Cron job (`0 */6 * * *`) to hit `/api/sync` every 6 hours to pull incremental feed updates and archive expired codes.
-
----
-
-## API Reference
-
-| Endpoint | Method | Description |
-| --- | --- | --- |
-| `/api/coupons` | `GET` | Search & filter active coupons (`q`, `region`, `category`, `sort`, `expiring48h`, `storeDomain`) |
-| `/api/coupons/[id]/verify` | `POST` | Submit worked/failed vote (`{ worked, failureReason }`) with live auto-demotion |
-| `/api/submissions` | `POST` | Submit a community coupon code (enters `pending` state) |
-| `/api/stores` | `GET` | List stores with active coupon counts (`region`) |
-| `/api/stores/[domain]` | `GET` | Get store details, active codes, and recently expired codes |
-| `/api/sync` | `GET` / `POST` | Run incremental feed sync (`new`, `updated`, `suspended`) and archive expired codes |
+Open [http://localhost:3000](http://localhost:3000). Without `DATABASE_URL`, CodeCheck automatically runs in zero-config demo mode with 48 seeded CA/US/Global coupons.

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bookmark, ChevronRight, Pin } from "lucide-react";
+import { Bell, BellOff, Bookmark, ChevronRight, Pin } from "lucide-react";
 import type { CouponDTO, StoreDTO } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
@@ -11,6 +12,17 @@ import { CouponCard } from "./CouponCard";
 interface SavedViewProps {
   allCoupons: CouponDTO[];
   allStores: StoreDTO[];
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
 }
 
 export function SavedView({ allCoupons, allStores }: SavedViewProps) {
@@ -22,6 +34,16 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
   } = useApp();
 
   const [coupons, setCoupons] = useState(allCoupons);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [alertStatus, setAlertStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      setAlertsEnabled(localStorage.getItem("codecheck:expiry_alerts") === "true");
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     return subscribeCouponUpdate((updated, demoted) => {
@@ -38,19 +60,114 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
   );
   const bookmarkedCoupons = coupons.filter((c) => savedCouponIds.includes(c.id));
 
+  const handleToggleAlerts = async () => {
+    setAlertStatus(null);
+    if (alertsEnabled) {
+      setAlertsEnabled(false);
+      try {
+        localStorage.setItem("codecheck:expiry_alerts", "false");
+      } catch {
+        // ignore
+      }
+      setAlertStatus("Expiry alerts turned off.");
+      return;
+    }
+
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setAlertStatus("Web Push notifications are not supported in this browser.");
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      setAlertStatus("Notification permission was denied.");
+      return;
+    }
+
+    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+    const expiringSaved = bookmarkedCoupons.filter((c) => c.endDate && !c.isOngoing);
+
+    if (vapidPublicKey && "serviceWorker" in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const keyBytes = urlBase64ToUint8Array(vapidPublicKey);
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes.buffer as ArrayBuffer,
+        });
+        const json = sub.toJSON();
+        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+          for (const c of expiringSaved) {
+            await fetch("/api/push/subscribe", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                endpoint: json.endpoint,
+                keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+                couponId: c.id,
+                endDate: c.endDate,
+              }),
+            });
+          }
+        }
+      } catch {
+        // Keep local toggle active even if pushManager is unavailable
+      }
+    }
+
+    setAlertsEnabled(true);
+    try {
+      localStorage.setItem("codecheck:expiry_alerts", "true");
+    } catch {
+      // ignore
+    }
+    setAlertStatus(
+      expiringSaved.length > 0
+        ? `24h expiry alerts enabled for ${expiringSaved.length} saved code${expiringSaved.length === 1 ? "" : "s"}.`
+        : "24h expiry alerts enabled for future saved codes."
+    );
+  };
+
   return (
     <>
       <TopBar />
 
       <main className="mx-auto max-w-3xl space-y-6 px-3.5 pt-4">
-        <div>
-          <h1 className="text-base font-bold text-zinc-950 dark:text-zinc-50">
-            Saved
-          </h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Stored locally on this device. No account required.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-base font-bold text-zinc-950 dark:text-zinc-50">
+              Saved
+            </h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Cached locally for offline &amp; in-store access. No login required.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleAlerts}
+            aria-pressed={alertsEnabled}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition active:scale-95",
+              alertsEnabled
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-400"
+                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+            )}
+          >
+            {alertsEnabled ? (
+              <Bell className="h-3.5 w-3.5" />
+            ) : (
+              <BellOff className="h-3.5 w-3.5" />
+            )}
+            {alertsEnabled ? "24h Alerts On" : "Expiry Alerts"}
+          </button>
         </div>
+
+        {alertStatus && (
+          <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            {alertStatus}
+          </p>
+        )}
 
         {/* Pinned Stores */}
         <section>
@@ -80,7 +197,7 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
                   className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/90"
                 >
                   <Link
-                    href={`/stores/${encodeURIComponent(store.domain)}`}
+                    href={`/stores/${encodeURIComponent(store.slug)}`}
                     className="flex min-w-0 flex-1 items-center gap-2.5"
                   >
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-xs font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
@@ -105,7 +222,7 @@ export function SavedView({ allCoupons, allStores }: SavedViewProps) {
                       <Pin className="h-4 w-4" fill="currentColor" />
                     </button>
                     <Link
-                      href={`/stores/${encodeURIComponent(store.domain)}`}
+                      href={`/stores/${encodeURIComponent(store.slug)}`}
                       className="rounded-lg p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                     >
                       <ChevronRight className="h-4 w-4" />

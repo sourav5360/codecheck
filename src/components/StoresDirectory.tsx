@@ -7,6 +7,7 @@ import type { StoreDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
+import { FallbackSearchCard } from "./FallbackSearchCard";
 
 interface StoresDirectoryProps {
   initialStores: StoreDTO[];
@@ -62,62 +63,69 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {filtered.map((store) => {
-            const pinned = isStorePinned(store.domain);
-            return (
-              <div
-                key={store.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-zinc-700"
-              >
-                <Link
-                  href={`/stores/${encodeURIComponent(store.domain)}`}
-                  className="flex min-w-0 flex-1 items-center gap-3"
+        {filtered.length === 0 ? (
+          <FallbackSearchCard
+            query={searchQuery}
+            onReset={() => setSearchQuery("")}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {filtered.map((store) => {
+              const pinned = isStorePinned(store.domain);
+              return (
+                <div
+                  key={store.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-zinc-700"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-sm font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-                    {store.name.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                        {store.name}
-                      </p>
-                      <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-                        {store.region}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {store.activeCouponCount ?? 0} active codes · {store.domain}
-                    </p>
-                  </div>
-                </Link>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={pinned ? `Unpin ${store.name}` : `Pin ${store.name}`}
-                    onClick={() => togglePinnedStore(store.domain)}
-                    className={cn(
-                      "inline-flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95",
-                      pinned
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-400"
-                        : "border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400"
-                    )}
-                  >
-                    <Pin className="h-4 w-4" fill={pinned ? "currentColor" : "none"} />
-                  </button>
                   <Link
-                    href={`/stores/${encodeURIComponent(store.domain)}`}
-                    aria-label={`View ${store.name} codes`}
-                    className="inline-flex h-9 w-8 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    href={`/stores/${encodeURIComponent(store.slug)}`}
+                    className="flex min-w-0 flex-1 items-center gap-3"
                   >
-                    <ChevronRight className="h-4 w-4" />
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-sm font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                      {store.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                          {store.name}
+                        </p>
+                        <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                          {store.region}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {store.activeCouponCount ?? 0} active codes · {store.domain}
+                      </p>
+                    </div>
                   </Link>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={pinned ? `Unpin ${store.name}` : `Pin ${store.name}`}
+                      onClick={() => togglePinnedStore(store.domain)}
+                      className={cn(
+                        "inline-flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95",
+                        pinned
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-400"
+                          : "border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400"
+                      )}
+                    >
+                      <Pin className="h-4 w-4" fill={pinned ? "currentColor" : "none"} />
+                    </button>
+                    <Link
+                      href={`/stores/${encodeURIComponent(store.slug)}`}
+                      aria-label={`View ${store.name} codes`}
+                      className="inline-flex h-9 w-8 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </main>
     </>
   );

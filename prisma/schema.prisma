@@ -8,13 +8,17 @@ datasource db {
 }
 
 model Store {
-  id       String   @id @default(cuid())
-  name     String
-  domain   String   @unique
-  region   String   @default("Global") // "CA" | "US" | "Global"
-  logoUrl  String?  @map("logo_url")
-  storeUrl String   @map("store_url")
-  coupons  Coupon[]
+  id                  String    @id @default(cuid())
+  name                String
+  slug                String    @unique
+  domain              String    @unique
+  region              String    @default("Global") // "CA" | "US" | "Global"
+  logoUrl             String?   @map("logo_url")
+  storeUrl            String    @map("store_url")
+  cashbackPortalsJson String?   @map("cashback_portals_json") // JSON array of strings
+  stackingNote        String?   @map("stacking_note")
+  lastExternalFetchAt DateTime? @map("last_external_fetch_at")
+  coupons             Coupon[]
 
   @@index([region])
   @@map("stores")
@@ -35,16 +39,19 @@ model Coupon {
   categoryId     String?           @map("category_id")
   code           String
   normalizedCode String            @map("normalized_code")
+  offerType      String            @default("code") @map("offer_type") // "code" | "deal"
   title          String
   terms          String?
-  discountType   String            @map("discount_type") // "percent" | "fixed" | "free_shipping" | "bogo" | "deal"
+  discountType   String            @map("discount_type") // "percent" | "fixed" | "free_ship" | "bogo"
   discountValue  Float?            @map("discount_value")
+  maxDiscount    Float?            @map("max_discount")
   minSpend       Float?            @map("min_spend")
   isSitewide     Boolean           @default(false) @map("is_sitewide")
   newUsersOnly   Boolean           @default(false) @map("new_users_only")
   region         String            @default("Global") // "CA" | "US" | "Global"
   url            String?
-  sourceNetwork  String            @default("seed") @map("source_network")
+  sourceName     String            @default("manual") @map("source_name") // "discountdb" | "rfd" | "dealnews" | "youtube" | "manual" | "seed"
+  sourceUrl      String?           @map("source_url")
   startDate      DateTime?         @map("start_date")
   endDate        DateTime?         @map("end_date")
   isOngoing      Boolean           @default(false) @map("is_ongoing")
@@ -54,16 +61,40 @@ model Coupon {
   lastVerifiedAt DateTime?         @map("last_verified_at")
   fetchedAt      DateTime          @default(now()) @map("fetched_at")
 
-  store            Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  category         Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  verificationLogs VerificationLog[]
+  store             Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  category          Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  verificationLogs  VerificationLog[]
+  pushSubscriptions PushSubscription[]
 
   @@unique([storeId, normalizedCode], name: "coupons_store_normalized_code_key")
   @@index([status, endDate])
   @@index([region, status])
   @@index([categoryId])
+  @@index([offerType, status])
   @@index([lastVerifiedAt])
   @@map("coupons")
+}
+
+model SyncItem {
+  id          String   @id @default(cuid())
+  sourceGuid  String   @unique @map("source_guid")
+  sourceName  String   @map("source_name")
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@index([sourceName, processedAt])
+  @@map("sync_items")
+}
+
+model SyncRun {
+  id           String   @id @default(cuid())
+  triggerType  String   @map("trigger_type") // "cron" | "manual"
+  itemsFetched Int      @default(0) @map("items_fetched")
+  codesAdded   Int      @default(0) @map("codes_added")
+  status       String   @default("success") // "success" | "partial" | "error"
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("sync_runs")
 }
 
 model VerificationLog {
@@ -77,4 +108,20 @@ model VerificationLog {
 
   @@index([couponId, createdAt])
   @@map("verification_logs")
+}
+
+model PushSubscription {
+  id        String    @id @default(cuid())
+  endpoint  String
+  p256dh    String
+  auth      String
+  couponId  String    @map("coupon_id")
+  notifyAt  DateTime  @map("notify_at")
+  sentAt    DateTime? @map("sent_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+
+  @@unique([endpoint, couponId], name: "push_sub_endpoint_coupon_key")
+  @@index([notifyAt, sentAt])
+  @@map("push_subscriptions")
 }

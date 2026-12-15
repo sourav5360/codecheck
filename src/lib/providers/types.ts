@@ -1,13 +1,11 @@
-import type { FeedSyncOffer } from "../types";
+import type { ExtractedOffer, RawFeedItem, SourceName } from "../types";
 
-export interface CouponProviderFetchOptions {
-  /** ISO timestamp for incremental syncs (only fetch offers updated since this time) */
-  since?: string;
-  /** Optional region filter */
-  region?: string;
+export interface CouponProviderResult {
+  rawItems?: RawFeedItem[];
+  offers?: ExtractedOffer[];
 }
 
 export interface CouponProvider {
-  readonly name: string;
-  fetchOffers(options?: CouponProviderFetchOptions): Promise<FeedSyncOffer[]>;
+  readonly name: SourceName;
+  fetch(options?: { domain?: string }): Promise<CouponProviderResult>;
 }

@@ -1,11 +1,16 @@
 export type Region = "CA" | "US" | "Global";
 
-export type DiscountType =
-  | "percent"
-  | "fixed"
-  | "free_shipping"
-  | "bogo"
-  | "deal";
+export type OfferType = "code" | "deal";
+
+export type DiscountType = "percent" | "fixed" | "free_ship" | "bogo";
+
+export type SourceName =
+  | "discountdb"
+  | "rfd"
+  | "dealnews"
+  | "youtube"
+  | "manual"
+  | "seed";
 
 export type CouponStatus =
   | "active"
@@ -25,10 +30,14 @@ export type SortOption =
 export interface StoreDTO {
   id: string;
   name: string;
+  slug: string;
   domain: string;
   region: Region;
   logoUrl: string | null;
   storeUrl: string;
+  cashbackPortals: string[];
+  stackingNote: string | null;
+  lastExternalFetchAt: string | null;
   activeCouponCount?: number;
 }
 
@@ -44,16 +53,19 @@ export interface CouponDTO {
   categoryId: string | null;
   code: string;
   normalizedCode: string;
+  offerType: OfferType;
   title: string;
   terms: string | null;
   discountType: DiscountType;
   discountValue: number | null;
+  maxDiscount: number | null;
   minSpend: number | null;
   isSitewide: boolean;
   newUsersOnly: boolean;
   region: Region;
   url: string | null;
-  sourceNetwork: string;
+  sourceName: SourceName;
+  sourceUrl: string | null;
   startDate: string | null;
   endDate: string | null;
   isOngoing: boolean;
@@ -67,6 +79,7 @@ export interface CouponDTO {
   store: {
     id: string;
     name: string;
+    slug: string;
     domain: string;
     region: Region;
     logoUrl: string | null;
@@ -84,47 +97,76 @@ export interface CouponQueryParams {
   region?: Region | "all";
   category?: string;
   storeId?: string;
+  storeSlug?: string;
   storeDomain?: string;
+  codesOnly?: boolean;
   sort?: SortOption;
   expiring48h?: boolean;
   includeExpired?: boolean;
   limit?: number;
 }
 
-export interface FeedSyncOffer {
-  store: string;
-  store_domain?: string;
-  store_url?: string;
+export interface RawFeedItem {
+  sourceGuid: string;
+  sourceName: SourceName;
+  sourceUrl: string | null;
   title: string;
+  body: string;
+  regionHint?: Region;
+  categoryHint?: string;
+  storeNameHint?: string;
+  storeDomainHint?: string;
+  publishedAt?: string | null;
+}
+
+export interface ExtractedOffer {
+  sourceGuid?: string;
+  store_name: string;
+  store_domain: string;
+  region: Region;
+  category: string;
+  offer_type: OfferType;
   code: string;
-  offer_type?: string; // "percent" | "fixed" | "free_shipping" | "bogo" | "deal"
-  discount_value?: number | null;
-  min_spend?: number | null;
+  title: string;
+  discount_type: DiscountType;
+  discount_value: number | null;
+  max_discount: number | null;
+  min_spend: number | null;
   is_sitewide?: boolean;
   new_users_only?: boolean;
-  categories?: string[];
-  region?: string;
-  terms?: string | null;
+  end_date: string | null;
+  terms: string | null;
   url?: string | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  is_ongoing?: boolean;
-  status?: "new" | "updated" | "suspended" | "active" | "expired";
-  source_network?: string;
+  source_name: SourceName;
+  source_url?: string | null;
+  status?: "active" | "expired" | "suspended";
   success_count?: number;
   fail_count?: number;
   last_verified_at?: string | null;
 }
 
-export interface SyncResult {
-  provider: string;
-  fetched: number;
-  inserted: number;
-  updated: number;
-  suspended: number;
+export interface SyncRunDTO {
+  id: string;
+  triggerType: "cron" | "manual";
+  itemsFetched: number;
+  codesAdded: number;
+  status: "success" | "partial" | "error";
+  createdAt: string;
+}
+
+export interface SyncSummary {
+  triggerType: "cron" | "manual";
+  itemsFetched: number;
+  codesAdded: number;
+  codesUpdated: number;
   archivedExpired: number;
-  skipped: number;
-  syncedAt: string;
+  sources: Array<{
+    name: string;
+    fetched: number;
+    added: number;
+    error?: string;
+  }>;
+  lastSyncAt: string;
 }
 
 export const CATEGORIES_LIST: Array<{ name: string; slug: string }> = [
