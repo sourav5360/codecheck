@@ -21,6 +21,7 @@ export default async function StorePage({
         store: resolved.store,
         activeCoupons: [],
         recentlyExpiredCoupons: [],
+        perks: [],
       };
     }
   }
@@ -30,6 +31,7 @@ export default async function StorePage({
       store={data.store}
       initialActiveCoupons={data.activeCoupons}
       initialExpiredCoupons={data.recentlyExpiredCoupons}
+      perks={data.perks}
     />
   );
 }

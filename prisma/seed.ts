@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { CATEGORIES_LIST } from "../src/lib/types";
 import { buildSeedOffers } from "../src/lib/providers/mock-seed-adapter";
 import { BRAND_DIRECTORY } from "../src/lib/providers/brand-directory";
+import { SEED_STORE_PERKS } from "../src/lib/providers/brand-perks";
 import { normalizeCode, normalizeRegion, slugifyCategory, slugifyStore } from "../src/lib/utils";
 
 const prisma = new PrismaClient();
@@ -51,6 +52,37 @@ async function main() {
     storeMap.set(record.domain, record.id);
   }
   console.log(`Upserted ${storeMap.size} brands from BRAND_DIRECTORY.`);
+
+  let perkCount = 0;
+  for (const perk of SEED_STORE_PERKS) {
+    const storeId = storeMap.get(perk.domain);
+    if (!storeId) continue;
+    await prisma.storePerk.upsert({
+      where: {
+        store_perks_unique_key: {
+          storeId,
+          perkType: perk.perkType,
+          provider: perk.provider,
+        },
+      },
+      update: {
+        discountSummary: perk.discountSummary,
+        claimUrl: perk.claimUrl,
+        stackableNote: perk.stackableNote ?? null,
+        verifiedAt: new Date(),
+      },
+      create: {
+        storeId,
+        perkType: perk.perkType,
+        provider: perk.provider,
+        discountSummary: perk.discountSummary,
+        claimUrl: perk.claimUrl,
+        stackableNote: perk.stackableNote ?? null,
+      },
+    });
+    perkCount++;
+  }
+  console.log(`Upserted ${perkCount} store perks.`);
 
   const offers = buildSeedOffers();
   let count = 0;

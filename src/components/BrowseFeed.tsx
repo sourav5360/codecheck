@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
+import Link from "next/link";
+import { Award, ChevronRight, Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
 import {
   CATEGORIES_LIST,
   FOOD_SUBCATEGORIES,
   type CouponDTO,
   type FlyerItemDTO,
   type SortOption,
+  type StoreWithPerksDTO,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
@@ -30,7 +32,7 @@ const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
 ];
 
 export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
-  const { region, postalCode, subscribeCouponUpdate, subscribeSyncComplete } = useApp();
+  const { region, postalCode, isPerkEligible, subscribeCouponUpdate, subscribeSyncComplete } = useApp();
   const [coupons, setCoupons] = useState<CouponDTO[]>(initialCoupons);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -39,12 +41,30 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
   >("all");
   const [codesOnly, setCodesOnly] = useState<boolean>(true);
   const [showFlyers, setShowFlyers] = useState<boolean>(false);
+  const [showEasyPerks, setShowEasyPerks] = useState<boolean>(false);
+  const [perkStores, setPerkStores] = useState<StoreWithPerksDTO[]>([]);
+  const [loadingPerks, setLoadingPerks] = useState<boolean>(false);
   const [flyerItems, setFlyerItems] = useState<FlyerItemDTO[]>([]);
   const [loadingFlyers, setLoadingFlyers] = useState<boolean>(false);
   const [sort, setSort] = useState<SortOption>("best_verified");
   const [expiring48h, setExpiring48h] = useState(false);
   const [loading, setLoading] = useState(false);
   const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (!showEasyPerks) return;
+    const controller = new AbortController();
+    setLoadingPerks(true);
+    const params = new URLSearchParams({ region, category: selectedCategory });
+    fetch(`/api/perks?${params.toString()}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.items) setPerkStores(data.items);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingPerks(false));
+    return () => controller.abort();
+  }, [showEasyPerks, region, selectedCategory]);
 
   useEffect(() => {
     if (!showFlyers) return;
@@ -273,7 +293,10 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
             <button
               type="button"
               aria-pressed={showFlyers}
-              onClick={() => setShowFlyers((v) => !v)}
+              onClick={() => {
+                setShowFlyers((v) => !v);
+                setShowEasyPerks(false);
+              }}
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
                 showFlyers
@@ -285,7 +308,26 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
               Weekly Flyers
             </button>
 
-            {!showFlyers && (
+            {/* Easy Perks Quick Filter Pill */}
+            <button
+              type="button"
+              aria-pressed={showEasyPerks}
+              onClick={() => {
+                setShowEasyPerks((v) => !v);
+                setShowFlyers(false);
+              }}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                showEasyPerks
+                  ? "border-emerald-500/50 bg-emerald-600 text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+              )}
+            >
+              <Award className="h-3.5 w-3.5" />
+              Easy Perks
+            </button>
+
+            {!showFlyers && !showEasyPerks && (
               <>
                 {/* Codes Only Toggle (ON by default) */}
                 <button
@@ -342,14 +384,68 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
               ? loadingFlyers
                 ? "Loading flyers…"
                 : `${flyerItems.length} flyer deals · ${postalCode}`
-              : loading
-                ? "Updating…"
-                : `${displayedCoupons.length} verified`}
+              : showEasyPerks
+                ? loadingPerks
+                  ? "Loading perks…"
+                  : `${perkStores.filter((ps) => ps.perks.some((p) => isPerkEligible(p))).length} perk stores`
+                : loading
+                  ? "Updating…"
+                  : `${displayedCoupons.length} verified`}
           </span>
         </div>
 
-        {/* Weekly Flyers Mode vs Coupon Feed */}
-        {showFlyers ? (
+        {/* Easy Perks Mode vs Weekly Flyers Mode vs Coupon Feed */}
+        {showEasyPerks ? (
+          <section aria-label="Stores with Easy Perks" className="space-y-2.5">
+            {perkStores
+              .map((entry) => ({
+                ...entry,
+                matchingPerks: entry.perks.filter((p) => isPerkEligible(p)),
+              }))
+              .filter((entry) => {
+                if (entry.matchingPerks.length === 0) return false;
+                if (!searchQuery.trim()) return true;
+                const q = searchQuery.toLowerCase();
+                return (
+                  entry.store.name.toLowerCase().includes(q) ||
+                  entry.store.domain.toLowerCase().includes(q)
+                );
+              })
+              .map(({ store, matchingPerks }) => (
+                <Link
+                  key={store.id}
+                  href={`/stores/${encodeURIComponent(store.slug)}`}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 transition hover:border-emerald-300 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-emerald-800"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-zinc-950 dark:text-zinc-50">
+                      {store.name}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {matchingPerks.slice(0, 3).map((p) => (
+                        <span
+                          key={p.id}
+                          className="inline-flex items-center rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        >
+                          {p.perkType === "student"
+                            ? `🎓 ${p.provider}: `
+                            : p.perkType === "email_signup" || p.perkType === "sms_signup"
+                              ? "✉️ "
+                              : p.perkType === "first_app"
+                                ? "📱 "
+                                : p.perkType === "birthday"
+                                  ? "🎂 "
+                                  : "🏢 "}
+                          {p.discountSummary}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                </Link>
+              ))}
+          </section>
+        ) : showFlyers ? (
           flyerItems.length === 0 && !loadingFlyers ? (
             <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
               No local weekly flyer items found for {postalCode}. Try another category or postal code.

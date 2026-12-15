@@ -19,6 +19,21 @@ CREATE TABLE IF NOT EXISTS stores (
 CREATE INDEX IF NOT EXISTS idx_stores_region ON stores(region);
 CREATE INDEX IF NOT EXISTS idx_stores_category ON stores(category);
 
+CREATE TABLE IF NOT EXISTS store_perks (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  perk_type TEXT NOT NULL, -- 'student' | 'email_signup' | 'sms_signup' | 'first_app' | 'membership_epp' | 'birthday'
+  provider TEXT NOT NULL DEFAULT 'Direct',
+  discount_summary TEXT NOT NULL,
+  claim_url TEXT NOT NULL,
+  stackable_note TEXT,
+  verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT store_perks_unique_key UNIQUE (store_id, perk_type, provider)
+);
+
+CREATE INDEX IF NOT EXISTS idx_store_perks_store ON store_perks(store_id);
+CREATE INDEX IF NOT EXISTS idx_store_perks_type ON store_perks(perk_type);
+
 CREATE TABLE IF NOT EXISTS categories (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

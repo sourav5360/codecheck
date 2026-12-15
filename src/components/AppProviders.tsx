@@ -8,14 +8,17 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import type {
-  ClippedFlyerItem,
-  CouponDTO,
-  FailureReason,
-  FlyerItemDTO,
-  LoyaltyCardItem,
-  Region,
-  SavingsEntry,
+import {
+  DEFAULT_MY_PERKS,
+  type ClippedFlyerItem,
+  type CouponDTO,
+  type FailureReason,
+  type FlyerItemDTO,
+  type LoyaltyCardItem,
+  type MyPerksProfile,
+  type Region,
+  type SavingsEntry,
+  type StorePerkDTO,
 } from "@/lib/types";
 
 export interface CopiedCouponSession {
@@ -52,6 +55,9 @@ interface AppContextValue {
   savedThisMonth: number;
   savedAllTime: number;
   recordSavings: (amount: number, label: string) => void;
+  myPerks: MyPerksProfile;
+  setMyPerks: (next: MyPerksProfile) => void;
+  isPerkEligible: (perk: Pick<StorePerkDTO, "perkType" | "provider">) => boolean;
   isCouponTried: (couponId: string) => boolean;
   lastCopied: CopiedCouponSession | null;
   showReturnPrompt: boolean;
@@ -83,6 +89,7 @@ const STORAGE_KEYS = {
   clippedFlyers: "codecheck:clipped_flyers",
   loyaltyCards: "codecheck:loyalty_cards",
   savingsLog: "codecheck:savings_log",
+  myPerks: "codecheck:my_perks",
   lastCopied: "codecheck:last_copied",
   triedMap: "codecheck:tried_map",
 };
@@ -96,6 +103,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [clippedFlyers, setClippedFlyers] = useState<ClippedFlyerItem[]>([]);
   const [loyaltyCards, setLoyaltyCards] = useState<LoyaltyCardItem[]>([]);
   const [savingsLog, setSavingsLog] = useState<SavingsEntry[]>([]);
+  const [myPerks, setMyPerksState] = useState<MyPerksProfile>(DEFAULT_MY_PERKS);
   const [triedMap, setTriedMap] = useState<Record<string, number>>({});
   const [lastCopied, setLastCopied] = useState<CopiedCouponSession | null>(null);
   const [showReturnPrompt, setShowReturnPrompt] = useState(false);
@@ -159,6 +167,23 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       if (rawSavings) {
         const parsed = JSON.parse(rawSavings);
         if (Array.isArray(parsed)) setSavingsLog(parsed);
+      }
+
+      const rawPerks = localStorage.getItem(STORAGE_KEYS.myPerks);
+      if (rawPerks) {
+        const parsed = JSON.parse(rawPerks) as Partial<MyPerksProfile>;
+        setMyPerksState({
+          ...DEFAULT_MY_PERKS,
+          ...parsed,
+          studentProviders: {
+            ...DEFAULT_MY_PERKS.studentProviders,
+            ...(parsed.studentProviders ?? {}),
+          },
+          membershipProviders: {
+            ...DEFAULT_MY_PERKS.membershipProviders,
+            ...(parsed.membershipProviders ?? {}),
+          },
+        });
       }
 
       const rawTried = sessionStorage.getItem(STORAGE_KEYS.triedMap);
@@ -407,6 +432,49 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     };
   }, [savingsLog]);
 
+  const setMyPerks = useCallback((next: MyPerksProfile) => {
+    setMyPerksState(next);
+    try {
+      localStorage.setItem(STORAGE_KEYS.myPerks, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const isPerkEligible = useCallback(
+    (perk: Pick<StorePerkDTO, "perkType" | "provider">) => {
+      const prov = perk.provider.toLowerCase();
+      switch (perk.perkType) {
+        case "student": {
+          if (!myPerks.student) return false;
+          if (prov.includes("unidays")) return myPerks.studentProviders.unidays;
+          if (prov.includes("student beans")) return myPerks.studentProviders.studentBeans;
+          if (prov.includes("spc")) return myPerks.studentProviders.spc;
+          return myPerks.studentProviders.directSchool;
+        }
+        case "email_signup":
+        case "sms_signup":
+          return myPerks.emailSms;
+        case "first_app":
+          return myPerks.firstApp;
+        case "membership_epp": {
+          if (!myPerks.membershipsEpp) return false;
+          if (prov.includes("caa") || prov.includes("aaa"))
+            return myPerks.membershipProviders.caaAaa;
+          if (prov.includes("epp")) return myPerks.membershipProviders.employerEpp;
+          if (prov.includes("costco")) return myPerks.membershipProviders.costco;
+          if (prov.includes("prime")) return myPerks.membershipProviders.prime;
+          return true;
+        }
+        case "birthday":
+          return myPerks.birthday;
+        default:
+          return true;
+      }
+    },
+    [myPerks]
+  );
+
   const registerCopy = useCallback(
     (coupon: Pick<CouponDTO, "id" | "code"> & { storeName: string }) => {
       const now = Date.now();
@@ -552,6 +620,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       savedThisMonth,
       savedAllTime,
       recordSavings,
+      myPerks,
+      setMyPerks,
+      isPerkEligible,
       isCouponTried,
       lastCopied,
       showReturnPrompt,
@@ -586,6 +657,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       savedThisMonth,
       savedAllTime,
       recordSavings,
+      myPerks,
+      setMyPerks,
+      isPerkEligible,
       isCouponTried,
       lastCopied,
       showReturnPrompt,

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrismaClient } from "./prisma";
 import { buildSeedOffers } from "../providers/mock-seed-adapter";
 import { BRAND_DIRECTORY } from "../providers/brand-directory";
+import { SEED_STORE_PERKS } from "../providers/brand-perks";
 import {
   DealNewsRssProvider,
   DiscountDbProvider,
@@ -19,12 +20,15 @@ import {
   type ExtractedOffer,
   type FailureReason,
   type OfferType,
+  type PerkType,
   type PriceWatchDTO,
   type RawFeedItem,
   type Region,
   type SourceName,
   type StoreCategorySlug,
   type StoreDTO,
+  type StorePerkDTO,
+  type StoreWithPerksDTO,
   type SyncRunDTO,
   type SyncSummary,
   type WatchlistDTO,
@@ -46,6 +50,7 @@ const MANUAL_COOLDOWN_MS = 5 * 60 * 1000;
 interface MemoryState {
   categories: CategoryDTO[];
   stores: StoreDTO[];
+  perks: StorePerkDTO[];
   coupons: CouponDTO[];
   syncItems: Set<string>;
   syncRuns: SyncRunDTO[];
@@ -116,6 +121,23 @@ function getMemoryState(): MemoryState {
     lastExternalFetchAt: null,
   }));
   const storeByDomain = new Map(stores.map((s) => [s.domain, s]));
+
+  const perks: StorePerkDTO[] = [];
+  for (let i = 0; i < SEED_STORE_PERKS.length; i++) {
+    const p = SEED_STORE_PERKS[i];
+    const store = storeByDomain.get(p.domain);
+    if (!store) continue;
+    perks.push({
+      id: `perk_${i + 1}`,
+      storeId: store.id,
+      perkType: p.perkType,
+      provider: p.provider,
+      discountSummary: p.discountSummary,
+      claimUrl: p.claimUrl,
+      stackableNote: p.stackableNote ?? null,
+      verifiedAt: new Date().toISOString(),
+    });
+  }
 
   const seedOffers = buildSeedOffers();
   const coupons: CouponDTO[] = [];
@@ -208,6 +230,7 @@ function getMemoryState(): MemoryState {
   globalMemory.__codecheckV2Memory = {
     categories,
     stores,
+    perks,
     coupons,
     syncItems: new Set(),
     syncRuns: [
@@ -763,6 +786,7 @@ export async function getStoreWithCoupons(
   store: StoreDTO;
   activeCoupons: CouponDTO[];
   recentlyExpiredCoupons: CouponDTO[];
+  perks: StorePerkDTO[];
 } | null> {
   const key = slugOrDomain.toLowerCase().trim();
   const now = new Date();
@@ -777,6 +801,7 @@ export async function getStoreWithCoupons(
             where: { status: { in: ["active", "expired"] } },
             include: { store: true, category: true },
           },
+          perks: true,
         },
       });
 
@@ -792,6 +817,7 @@ export async function getStoreWithCoupons(
                   where: { status: { in: ["active", "expired"] } },
                   include: { store: true, category: true },
                 },
+                perks: true,
               },
             });
           }
@@ -840,6 +866,16 @@ export async function getStoreWithCoupons(
         },
         activeCoupons,
         recentlyExpiredCoupons,
+        perks: store.perks.map((p) => ({
+          id: p.id,
+          storeId: p.storeId,
+          perkType: p.perkType as PerkType,
+          provider: p.provider,
+          discountSummary: p.discountSummary,
+          claimUrl: p.claimUrl,
+          stackableNote: p.stackableNote,
+          verifiedAt: p.verifiedAt.toISOString(),
+        })),
       };
     } catch {
       // Fall back to memory
@@ -883,7 +919,94 @@ export async function getStoreWithCoupons(
     store: { ...store, activeCouponCount: activeCoupons.length },
     activeCoupons,
     recentlyExpiredCoupons,
+    perks: mem.perks.filter((p) => p.storeId === store.id),
   };
+}
+
+export async function listStoresWithPerks(params?: {
+  region?: Region | "all";
+  category?: string;
+}): Promise<StoreWithPerksDTO[]> {
+  const region = params?.region ?? "Global";
+  const category = params?.category ?? "all";
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      const stores = await prisma.store.findMany({
+        where: {
+          perks: { some: {} },
+          ...(region && region !== "all" && region !== "Global"
+            ? { region: { in: [region, "Global"] } }
+            : {}),
+        },
+        include: { perks: true },
+        orderBy: { name: "asc" },
+      });
+
+      return stores
+        .filter((s) => {
+          if (!category || category === "all") return true;
+          return s.category === mapCouponCatToStoreCat(category) || s.category === category;
+        })
+        .map((s) => ({
+          store: {
+            id: s.id,
+            name: s.name,
+            slug: s.slug,
+            domain: s.domain,
+            region: normalizeRegion(s.region),
+            category: (s.category as StoreCategorySlug) || "electronics",
+            logoUrl: s.logoUrl,
+            storeUrl: s.storeUrl,
+            cashbackPortals: parsePortals(s.cashbackPortalsJson),
+            stackingNote: s.stackingNote,
+            discountTip: s.discountTip,
+            lastExternalFetchAt: s.lastExternalFetchAt
+              ? s.lastExternalFetchAt.toISOString()
+              : null,
+          },
+          perks: s.perks.map((p) => ({
+            id: p.id,
+            storeId: p.storeId,
+            perkType: p.perkType as PerkType,
+            provider: p.provider,
+            discountSummary: p.discountSummary,
+            claimUrl: p.claimUrl,
+            stackableNote: p.stackableNote,
+            verifiedAt: p.verifiedAt.toISOString(),
+          })),
+        }));
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const perksByStore = new Map<string, StorePerkDTO[]>();
+  for (const p of mem.perks) {
+    const arr = perksByStore.get(p.storeId) ?? [];
+    arr.push(p);
+    perksByStore.set(p.storeId, arr);
+  }
+
+  return mem.stores
+    .filter((s) => {
+      if (!perksByStore.has(s.id)) return false;
+      if (region && region !== "all" && region !== "Global") {
+        if (s.region !== region && s.region !== "Global") return false;
+      }
+      if (category && category !== "all") {
+        const mapped = mapCouponCatToStoreCat(category);
+        if (s.category !== mapped && s.category !== category) return false;
+      }
+      return true;
+    })
+    .map((store) => ({
+      store,
+      perks: perksByStore.get(store.id) ?? [],
+    }))
+    .sort((a, b) => a.store.name.localeCompare(b.store.name));
 }
 
 export async function recordVerification(input: {

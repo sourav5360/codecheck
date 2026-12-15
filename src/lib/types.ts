@@ -308,6 +308,72 @@ export interface SavingsEntry {
   createdAt: number;
 }
 
+export type PerkType =
+  | "student"
+  | "email_signup"
+  | "sms_signup"
+  | "first_app"
+  | "membership_epp"
+  | "birthday";
+
+export interface StorePerkDTO {
+  id: string;
+  storeId: string;
+  perkType: PerkType;
+  provider: string;
+  discountSummary: string;
+  claimUrl: string;
+  stackableNote: string | null;
+  verifiedAt: string;
+}
+
+export interface StoreWithPerksDTO {
+  store: StoreDTO;
+  perks: StorePerkDTO[];
+}
+
+export interface MyPerksProfile {
+  student: boolean;
+  studentProviders: {
+    unidays: boolean;
+    studentBeans: boolean;
+    spc: boolean;
+    directSchool: boolean;
+  };
+  emailSms: boolean;
+  firstApp: boolean;
+  membershipsEpp: boolean;
+  membershipProviders: {
+    caaAaa: boolean;
+    employerEpp: boolean;
+    costco: boolean;
+    prime: boolean;
+  };
+  birthday: boolean;
+  baseEmail: string;
+}
+
+export const DEFAULT_MY_PERKS: MyPerksProfile = {
+  student: false,
+  studentProviders: {
+    unidays: true,
+    studentBeans: true,
+    spc: true,
+    directSchool: true,
+  },
+  emailSms: true,
+  firstApp: true,
+  membershipsEpp: false,
+  membershipProviders: {
+    caaAaa: true,
+    employerEpp: true,
+    costco: true,
+    prime: true,
+  },
+  birthday: false,
+  baseEmail: "",
+};
+
 export interface SyncSummary {
   triggerType: "cron" | "manual";
   itemsFetched: number;

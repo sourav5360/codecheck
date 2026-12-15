@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, ChevronUp, Send, Sparkles } from "lucide-react";
 import {
@@ -27,6 +27,13 @@ export default function SubmitPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPasteBox, setShowPasteBox] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("paste") === "1") setShowPasteBox(true);
+    }
+  }, []);
   const [rawPasteText, setRawPasteText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseFeedback, setParseFeedback] = useState<string | null>(null);

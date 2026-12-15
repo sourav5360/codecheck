@@ -18,13 +18,32 @@ model Store {
   storeUrl            String    @map("store_url")
   cashbackPortalsJson String?   @map("cashback_portals_json") // JSON array of strings
   stackingNote        String?   @map("stacking_note")
-  discountTip         String?   @map("discount_tip")
-  lastExternalFetchAt DateTime? @map("last_external_fetch_at")
+  discountTip         String?     @map("discount_tip")
+  lastExternalFetchAt DateTime?   @map("last_external_fetch_at")
   coupons             Coupon[]
+  perks               StorePerk[]
 
   @@index([region])
   @@index([category])
   @@map("stores")
+}
+
+model StorePerk {
+  id              String   @id @default(cuid())
+  storeId         String   @map("store_id")
+  perkType        String   @map("perk_type") // "student" | "email_signup" | "sms_signup" | "first_app" | "membership_epp" | "birthday"
+  provider        String   @default("Direct") // "UNiDAYS" | "Student Beans" | "SPC" | "SheerID" | "ID.me" | "Direct" | "CAA/AAA" | "EPP" | "Prime" | "Costco"
+  discountSummary String   @map("discount_summary")
+  claimUrl        String   @map("claim_url")
+  stackableNote   String?  @map("stackable_note")
+  verifiedAt      DateTime @default(now()) @map("verified_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, perkType, provider], name: "store_perks_unique_key")
+  @@index([storeId])
+  @@index([perkType])
+  @@map("store_perks")
 }
 
 model Category {

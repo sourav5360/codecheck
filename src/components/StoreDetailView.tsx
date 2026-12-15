@@ -14,24 +14,27 @@ import {
   Pin,
   X,
 } from "lucide-react";
-import type { CouponDTO, StoreDTO } from "@/lib/types";
+import type { CouponDTO, StoreDTO, StorePerkDTO } from "@/lib/types";
 import { buildFallbackSearchUrls, cn, computeCartSavings } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
 import { FallbackSearchCard } from "./FallbackSearchCard";
 import { SocialScanPanel } from "./SocialScanPanel";
+import { EasyPerksStrip } from "./EasyPerksStrip";
 
 interface StoreDetailViewProps {
   store: StoreDTO;
   initialActiveCoupons: CouponDTO[];
   initialExpiredCoupons: CouponDTO[];
+  perks: StorePerkDTO[];
 }
 
 export function StoreDetailView({
   store,
   initialActiveCoupons,
   initialExpiredCoupons,
+  perks,
 }: StoreDetailViewProps) {
   const { isStorePinned, togglePinnedStore, subscribeCouponUpdate } = useApp();
   const [activeCoupons, setActiveCoupons] = useState(initialActiveCoupons);
@@ -172,6 +175,9 @@ export function StoreDetailView({
               )}
             </div>
           )}
+
+          {/* Easy Perks Strip (filtered by user's local My Perks profile) */}
+          <EasyPerksStrip store={store} perks={perks} />
         </section>
 
         {/* Cart-Total Savings Ranker (Store Pages Only) */}

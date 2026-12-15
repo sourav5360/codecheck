@@ -381,3 +381,18 @@ export function getPriceHistoryLinks(productUrl: string | null | undefined): {
 
   return { camelUrl, supportsLowvyn };
 }
+
+export function buildPerkFallbackSearchUrl(storeName: string): string {
+  const encoded = encodeURIComponent(storeName.trim());
+  return `https://www.google.com/search?q=%22${encoded}%22+(%22student+discount%22+OR+%22UNiDAYS%22+OR+%22Student+Beans%22+OR+%22SPC%22+OR+%22first+order+discount%22+OR+%22email+sign+up%22)`;
+}
+
+export function buildEmailAlias(baseEmail: string, storeSlug: string): string | null {
+  const clean = baseEmail.trim();
+  const atIdx = clean.indexOf("@");
+  if (atIdx <= 0 || atIdx === clean.length - 1) return null;
+  const local = clean.slice(0, atIdx).split("+")[0];
+  const domain = clean.slice(atIdx + 1);
+  const tag = storeSlug.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return `${local}+${tag || "promo"}@${domain}`;
+}

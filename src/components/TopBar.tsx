@@ -3,11 +3,12 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, MapPin, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
+import { Award, Check, MapPin, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
 import { useApp } from "./AppProviders";
 import type { Region } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { MyPerksModal } from "./MyPerksModal";
 
 const REGIONS: Region[] = ["CA", "US", "Global"];
 
@@ -34,6 +35,7 @@ export function TopBar({
 }: TopBarProps) {
   const pathname = usePathname();
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [perksOpen, setPerksOpen] = useState(false);
   const [postalOpen, setPostalOpen] = useState(false);
   const [postalDraft, setPostalDraft] = useState("");
   const [postalError, setPostalError] = useState(false);
@@ -103,6 +105,18 @@ export function TopBar({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {/* Compact My Perks Eligibility Button */}
+            <button
+              type="button"
+              onClick={() => setPerksOpen(true)}
+              aria-label="My Perks eligibility profile"
+              title="My Perks (Student, Email, EPP, Birthday)"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-semibold text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-emerald-700"
+            >
+              <Award className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden sm:inline">My Perks</span>
+            </button>
+
             {/* Compact Manual Refresh Button */}
             <button
               type="button"
@@ -258,6 +272,8 @@ export function TopBar({
           onDetected={(val) => onSearchChange(val)}
         />
       )}
+
+      <MyPerksModal open={perksOpen} onClose={() => setPerksOpen(false)} />
     </header>
   );
 }
