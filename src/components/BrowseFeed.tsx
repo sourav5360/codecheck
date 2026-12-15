@@ -16,6 +16,7 @@ import { CouponCard } from "./CouponCard";
 import { FlyerItemCard } from "./FlyerItemCard";
 import { FallbackSearchCard } from "./FallbackSearchCard";
 import { SocialScanPanel } from "./SocialScanPanel";
+import { ResolveBrandCard } from "./ResolveBrandCard";
 
 interface BrowseFeedProps {
   initialCoupons: CouponDTO[];
@@ -361,16 +362,21 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
             </section>
           )
         ) : displayedCoupons.length === 0 ? (
-          <FallbackSearchCard
-            query={searchQuery.trim() || (selectedCategory !== "all" ? selectedCategory : "online stores")}
-            onReset={() => {
-              setSearchQuery("");
-              setSelectedCategory("all");
-              setFoodSub("all");
-              setExpiring48h(false);
-              setCodesOnly(true);
-            }}
-          />
+          <div>
+            {searchQuery.trim().length >= 2 && (
+              <ResolveBrandCard query={searchQuery} />
+            )}
+            <FallbackSearchCard
+              query={searchQuery.trim() || (selectedCategory !== "all" ? selectedCategory : "online stores")}
+              onReset={() => {
+                setSearchQuery("");
+                setSelectedCategory("all");
+                setFoodSub("all");
+                setExpiring48h(false);
+                setCodesOnly(true);
+              }}
+            />
+          </div>
         ) : (
           <section aria-label="Active coupon codes" className="space-y-3">
             {selectedCategory === "food-delivery" && (

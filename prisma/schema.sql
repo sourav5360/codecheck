@@ -7,14 +7,17 @@ CREATE TABLE IF NOT EXISTS stores (
   slug TEXT NOT NULL UNIQUE,
   domain TEXT NOT NULL UNIQUE,
   region TEXT NOT NULL DEFAULT 'Global',
+  category TEXT NOT NULL DEFAULT 'electronics',
   logo_url TEXT,
   store_url TEXT NOT NULL,
   cashback_portals_json TEXT,
   stacking_note TEXT,
+  discount_tip TEXT,
   last_external_fetch_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_stores_region ON stores(region);
+CREATE INDEX IF NOT EXISTS idx_stores_category ON stores(category);
 
 CREATE TABLE IF NOT EXISTS categories (
   id TEXT PRIMARY KEY,

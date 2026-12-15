@@ -3,11 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Pin } from "lucide-react";
-import type { StoreDTO } from "@/lib/types";
+import {
+  STORE_CATEGORIES,
+  type StoreCategorySlug,
+  type StoreDTO,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { FallbackSearchCard } from "./FallbackSearchCard";
+import { ResolveBrandCard } from "./ResolveBrandCard";
 
 interface StoresDirectoryProps {
   initialStores: StoreDTO[];
@@ -17,6 +22,7 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
   const { region, isStorePinned, togglePinnedStore } = useApp();
   const [stores, setStores] = useState<StoreDTO[]>(initialStores);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<"all" | StoreCategorySlug>("all");
 
   useEffect(() => {
     let active = true;
@@ -33,9 +39,14 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
 
   const filtered = stores
     .filter((s) => {
+      if (selectedCategory !== "all" && s.category !== selectedCategory) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
-      return s.name.toLowerCase().includes(q) || s.domain.toLowerCase().includes(q);
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.domain.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q)
+      );
     })
     .sort((a, b) => {
       const ap = isStorePinned(a.domain) ? 1 : 0;
@@ -50,24 +61,55 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
         showSearch
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Filter stores (e.g. Best Buy, Sephora)..."
+        searchPlaceholder="Search 130+ brands or any domain (e.g. Samsung, Zara, Nike)..."
       />
 
-      <main className="mx-auto max-w-3xl px-3.5 pt-4">
+      <main className="mx-auto max-w-3xl px-3.5 pt-3">
+        {/* Scrollable Store Category Pills */}
+        <div
+          role="tablist"
+          aria-label="Store categories"
+          className="no-scrollbar -mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-2.5"
+        >
+          {STORE_CATEGORIES.map((cat) => (
+            <button
+              key={cat.slug}
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === cat.slug}
+              onClick={() => setSelectedCategory(cat.slug)}
+              className={cn(
+                "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                selectedCategory === cat.slug
+                  ? "bg-zinc-950 text-white dark:bg-zinc-50 dark:text-zinc-950"
+                  : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              )}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
         <div className="mb-3 flex items-center justify-between">
           <h1 className="text-base font-bold text-zinc-950 dark:text-zinc-50">
             Stores ({filtered.length})
           </h1>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
-            Region: {region}
+            A–Z · Region: {region}
           </span>
         </div>
 
         {filtered.length === 0 ? (
-          <FallbackSearchCard
-            query={searchQuery}
-            onReset={() => setSearchQuery("")}
-          />
+          <div>
+            <ResolveBrandCard query={searchQuery} />
+            <FallbackSearchCard
+              query={searchQuery}
+              onReset={() => {
+                setSearchQuery("");
+                setSelectedCategory("all");
+              }}
+            />
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {filtered.map((store) => {
@@ -81,8 +123,20 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
                     href={`/stores/${encodeURIComponent(store.slug)}`}
                     className="flex min-w-0 flex-1 items-center gap-3"
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-sm font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
-                      {store.name.slice(0, 2).toUpperCase()}
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-zinc-200/70 bg-white p-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                      {store.logoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={store.logoUrl}
+                          alt={store.name}
+                          loading="lazy"
+                          className="h-6 w-6 object-contain"
+                        />
+                      ) : (
+                        <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200">
+                          {store.name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
@@ -93,8 +147,11 @@ export function StoresDirectory({ initialStores }: StoresDirectoryProps) {
                           {store.region}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {store.activeCouponCount ?? 0} active codes · {store.domain}
+                      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                        {store.activeCouponCount
+                          ? `${store.activeCouponCount} active codes · `
+                          : ""}
+                        {store.domain}
                       </p>
                     </div>
                   </Link>

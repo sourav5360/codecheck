@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { CATEGORIES_LIST } from "../src/lib/types";
-import { buildSeedOffers, SEED_STORES } from "../src/lib/providers/mock-seed-adapter";
+import { buildSeedOffers } from "../src/lib/providers/mock-seed-adapter";
+import { BRAND_DIRECTORY } from "../src/lib/providers/brand-directory";
 import { normalizeCode, normalizeRegion, slugifyCategory, slugifyStore } from "../src/lib/utils";
 
 const prisma = new PrismaClient();
@@ -20,32 +21,36 @@ async function main() {
   console.log(`Upserted ${categoryMap.size} categories.`);
 
   const storeMap = new Map<string, string>();
-  for (const store of SEED_STORES) {
+  for (const store of BRAND_DIRECTORY) {
     const record = await prisma.store.upsert({
       where: { domain: store.domain },
       update: {
         name: store.name,
         slug: store.slug,
         region: store.region,
+        category: store.category,
         logoUrl: store.logoUrl,
         storeUrl: store.storeUrl,
         cashbackPortalsJson: JSON.stringify(store.cashbackPortals),
         stackingNote: store.stackingNote,
+        discountTip: store.discountTip,
       },
       create: {
         name: store.name,
         slug: store.slug,
         domain: store.domain,
         region: store.region,
+        category: store.category,
         logoUrl: store.logoUrl,
         storeUrl: store.storeUrl,
         cashbackPortalsJson: JSON.stringify(store.cashbackPortals),
         stackingNote: store.stackingNote,
+        discountTip: store.discountTip,
       },
     });
     storeMap.set(record.domain, record.id);
   }
-  console.log(`Upserted ${storeMap.size} stores.`);
+  console.log(`Upserted ${storeMap.size} brands from BRAND_DIRECTORY.`);
 
   const offers = buildSeedOffers();
   let count = 0;

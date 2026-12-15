@@ -10,6 +10,7 @@ import {
   Coins,
   ExternalLink,
   History,
+  Lightbulb,
   Pin,
   X,
 } from "lucide-react";
@@ -143,6 +144,14 @@ export function StoreDetailView({
               </a>
             </div>
           </div>
+
+          {/* Brand-Specific Discount Strategy Pill */}
+          {store.discountTip && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200/70 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>{store.discountTip}</span>
+            </div>
+          )}
 
           {/* Cashback & Stacking Single-Line Bar */}
           {(store.cashbackPortals.length > 0 || store.stackingNote) && (

@@ -119,7 +119,7 @@ export function extractDiscount(text: string): {
 
 export function extractMinSpend(text: string): number | null {
   const match = text.match(
-    /(?:min(?:imum)?\.?\s*(?:spend|order|purchase)?|orders?\s+(?:of|over)|on\s+\$?|spend\s+\$?)\s*\$?\s*(\d+(?:\.\d+)?)\+?/i
+    /(?:min(?:imum)?\.?\s*(?:spend|order|purchase)?|orders?\s+(?:of|over|above)?|on\s+\$?|spend\s+\$?)\s*\$?\s*(\d+(?:\.\d+)?)\+?/i
   );
   if (!match?.[1]) return null;
   const val = Number.parseFloat(match[1]);
@@ -192,7 +192,7 @@ function inferStore(item: RawFeedItem): { name: string; domain: string; region?:
 function inferCategory(text: string, hint?: string): string {
   if (hint) return slugifyCategory(hint);
   const t = text.toLowerCase();
-  if (/laptop|monitor|headphone|tv|ssd|gpu|phone|apple|samsung|anker|tech|gaming|console/.test(t))
+  if (/best\s*buy|newegg|canada\s*computers|memory\s*express|dell|lenovo|laptop|monitor|headphone|tv|ssd|gpu|phone|apple|samsung|anker|tech|gaming|console/.test(t))
     return "electronics";
   if (/vpn|software|saas|cloud|notion|adobe|microsoft|app\s+subscription/.test(t))
     return "software";

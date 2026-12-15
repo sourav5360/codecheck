@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { X } from "lucide-react";
@@ -77,9 +78,9 @@ export function BarcodeModal({
     }
   }, [open, code, barcodeFormat, showLinear, showQr]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -146,6 +147,7 @@ export function BarcodeModal({
           Show this screen to the cashier · Works offline
         </p>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

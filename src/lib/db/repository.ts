@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { getPrismaClient } from "./prisma";
-import { buildSeedOffers, SEED_STORES } from "../providers/mock-seed-adapter";
+import { buildSeedOffers } from "../providers/mock-seed-adapter";
+import { BRAND_DIRECTORY } from "../providers/brand-directory";
 import {
   DealNewsRssProvider,
   DiscountDbProvider,
@@ -22,6 +23,7 @@ import {
   type RawFeedItem,
   type Region,
   type SourceName,
+  type StoreCategorySlug,
   type StoreDTO,
   type SyncRunDTO,
   type SyncSummary,
@@ -29,6 +31,7 @@ import {
 } from "../types";
 import {
   computeSuccessRate,
+  extractRootDomain,
   inferDiscountScore,
   normalizeCode,
   normalizeRegion,
@@ -98,16 +101,18 @@ function getMemoryState(): MemoryState {
   }));
   const categoryBySlug = new Map(categories.map((c) => [c.slug, c]));
 
-  const stores: StoreDTO[] = SEED_STORES.map((s, idx) => ({
+  const stores: StoreDTO[] = BRAND_DIRECTORY.map((s, idx) => ({
     id: `store_${idx + 1}`,
     name: s.name,
     slug: s.slug,
     domain: s.domain,
     region: s.region,
+    category: s.category,
     logoUrl: s.logoUrl,
     storeUrl: s.storeUrl,
     cashbackPortals: s.cashbackPortals,
     stackingNote: s.stackingNote,
+    discountTip: s.discountTip,
     lastExternalFetchAt: null,
   }));
   const storeByDomain = new Map(stores.map((s) => [s.domain, s]));
@@ -127,10 +132,12 @@ function getMemoryState(): MemoryState {
         slug: slugifyStore(offer.store_name),
         domain,
         region: offer.region,
-        logoUrl: null,
+        category: mapCouponCatToStoreCat(offer.category),
+        logoUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
         storeUrl: `https://${domain}`,
         cashbackPortals: [],
         stackingNote: null,
+        discountTip: null,
         lastExternalFetchAt: null,
       };
       stores.push(store);
@@ -459,10 +466,12 @@ export async function listStores(region?: Region | "all"): Promise<StoreDTO[]> {
         slug: s.slug,
         domain: s.domain,
         region: normalizeRegion(s.region),
+        category: (s.category as StoreCategorySlug) || "electronics",
         logoUrl: s.logoUrl,
         storeUrl: s.storeUrl,
         cashbackPortals: parsePortals(s.cashbackPortalsJson),
         stackingNote: s.stackingNote,
+        discountTip: s.discountTip,
         lastExternalFetchAt: s.lastExternalFetchAt ? s.lastExternalFetchAt.toISOString() : null,
         activeCouponCount: s.coupons.length,
       }));
@@ -513,6 +522,8 @@ export async function upsertExtractedOffers(
             slug: slugifyStore(offer.store_name),
             domain,
             region: normalizeRegion(offer.region),
+            category: mapCouponCatToStoreCat(offer.category),
+            logoUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
             storeUrl: `https://${domain}`,
           },
         });
@@ -603,10 +614,12 @@ export async function upsertExtractedOffers(
         slug: slugifyStore(offer.store_name),
         domain,
         region: normalizeRegion(offer.region),
-        logoUrl: null,
+        category: mapCouponCatToStoreCat(offer.category),
+        logoUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
         storeUrl: `https://${domain}`,
         cashbackPortals: [],
         stackingNote: null,
+        discountTip: null,
         lastExternalFetchAt: null,
       };
       mem.stores.push(store);
@@ -814,10 +827,12 @@ export async function getStoreWithCoupons(
           slug: store.slug,
           domain: store.domain,
           region: normalizeRegion(store.region),
+          category: (store.category as StoreCategorySlug) || "electronics",
           logoUrl: store.logoUrl,
           storeUrl: store.storeUrl,
           cashbackPortals: parsePortals(store.cashbackPortalsJson),
           stackingNote: store.stackingNote,
+          discountTip: store.discountTip,
           lastExternalFetchAt: store.lastExternalFetchAt
             ? store.lastExternalFetchAt.toISOString()
             : null,
@@ -1057,10 +1072,12 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
       slug: slugifyStore(input.storeName),
       domain,
       region: input.region,
-      logoUrl: null,
+      category: mapCouponCatToStoreCat(input.categorySlug),
+      logoUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
       storeUrl: input.storeUrl?.trim() || `https://${domain}`,
       cashbackPortals: [],
       stackingNote: null,
+      discountTip: null,
       lastExternalFetchAt: null,
     };
     mem.stores.push(store);
@@ -1857,4 +1874,151 @@ async function updatePriceWatchCheck(
     target.lastSeenPrice = lastSeenPrice;
     target.lastCheckedAt = now.toISOString();
   }
+}
+
+function mapCouponCatToStoreCat(cat?: string | null): StoreCategorySlug {
+  const c = (cat ?? "").toLowerCase();
+  if (c.includes("phone") || c.includes("telecom") || c.includes("carrier")) return "phones-tech";
+  if (c.includes("cloth") || c.includes("fashion") || c.includes("shoe") || c.includes("apparel")) return "clothing";
+  if (c.includes("home") || c.includes("house") || c.includes("hardware")) return "home";
+  if (c.includes("grocer")) return "groceries";
+  if (c.includes("food") || c.includes("delivery") || c.includes("pizza")) return "food-delivery";
+  if (c.includes("beauty") || c.includes("health") || c.includes("pharm")) return "beauty";
+  if (c.includes("travel") || c.includes("flight") || c.includes("hotel")) return "travel";
+  if (c.includes("auto") || c.includes("car") || c.includes("tire")) return "auto";
+  return "electronics";
+}
+
+/**
+ * Dynamic Any-Brand / Any-Domain Store Resolution:
+ * 1. Matches existing store by name, slug, or domain.
+ * 2. Otherwise normalizes slug, infers domain, and upserts the store automatically.
+ * 3. Immediately queries DiscountDB API + Flipp local flyers and caches any found results.
+ */
+export async function resolveAndDiscoverStore(input: {
+  query: string;
+  region?: Region;
+  postalCode?: string;
+}): Promise<{
+  store: StoreDTO;
+  slug: string;
+  foundCouponsCount: number;
+  foundFlyerDealsCount: number;
+}> {
+  const raw = input.query.trim();
+  const region = input.region ?? "CA";
+  const extractedDomain = raw.includes(".") ? extractRootDomain(raw) : null;
+  const normalizedSlug = slugifyStore(
+    extractedDomain ? extractedDomain.split(".")[0] : raw
+  );
+
+  // 1. Check if store already exists by slug, domain, or name
+  const existingStores = await listStores("all");
+  let matched = existingStores.find(
+    (s) =>
+      s.slug.toLowerCase() === normalizedSlug ||
+      (extractedDomain && s.domain.toLowerCase() === extractedDomain) ||
+      s.name.toLowerCase() === raw.toLowerCase()
+  );
+
+  // 2. If not found, infer domain & upsert automatically
+  if (!matched) {
+    const inferredDomain =
+      extractedDomain ??
+      `${raw.toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`;
+    const prettyName = extractedDomain
+      ? extractedDomain
+          .split(".")[0]
+          .replace(/(^|\s)\S/g, (c) => c.toUpperCase())
+      : raw.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+    const logoUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(inferredDomain)}&sz=128`;
+    const storeUrl = `https://www.${inferredDomain}`;
+    const prisma = getPrismaClient();
+
+    if (prisma) {
+      try {
+        const upserted = await prisma.store.upsert({
+          where: { domain: inferredDomain },
+          update: {},
+          create: {
+            name: prettyName,
+            slug: normalizedSlug || slugifyStore(inferredDomain),
+            domain: inferredDomain,
+            region,
+            category: "electronics",
+            logoUrl,
+            storeUrl,
+            discountTip:
+              "Try first-order email signup (10–15% off), student/military portals, or check Reddit & X for recent codes.",
+          },
+        });
+        matched = {
+          id: upserted.id,
+          name: upserted.name,
+          slug: upserted.slug,
+          domain: upserted.domain,
+          region: normalizeRegion(upserted.region),
+          category: (upserted.category as StoreCategorySlug) || "electronics",
+          logoUrl: upserted.logoUrl,
+          storeUrl: upserted.storeUrl,
+          cashbackPortals: parsePortals(upserted.cashbackPortalsJson),
+          stackingNote: upserted.stackingNote,
+          discountTip: upserted.discountTip,
+          lastExternalFetchAt: upserted.lastExternalFetchAt
+            ? upserted.lastExternalFetchAt.toISOString()
+            : null,
+          activeCouponCount: 0,
+        };
+      } catch {
+        // Fall back to memory
+      }
+    }
+
+    if (!matched) {
+      const mem = getMemoryState();
+      const created: StoreDTO = {
+        id: `store_dyn_${Date.now()}`,
+        name: prettyName,
+        slug: normalizedSlug || slugifyStore(inferredDomain),
+        domain: inferredDomain,
+        region,
+        category: "electronics",
+        logoUrl,
+        storeUrl,
+        cashbackPortals: [],
+        stackingNote: null,
+        discountTip:
+          "Try first-order email signup (10–15% off), student/military portals, or check Reddit & X for recent codes.",
+        lastExternalFetchAt: null,
+        activeCouponCount: 0,
+      };
+      mem.stores.push(created);
+      matched = created;
+    }
+  }
+
+  // 3. Immediately query DiscountDB API + Flipp local flyers in parallel (fail silently)
+  let foundCouponsCount = 0;
+  let foundFlyerDealsCount = 0;
+  try {
+    const { searchLocalFlyers } = await import("../providers/flipp");
+    const [ddbCount, flippRes] = await Promise.all([
+      refreshStoreFromDiscountDb(matched.domain).catch(() => 0),
+      searchLocalFlyers({
+        postalCode: input.postalCode ?? (region === "US" ? "10001" : "M5V3A8"),
+        query: matched.name,
+      }).catch(() => ({ items: [] })),
+    ]);
+    foundCouponsCount = ddbCount;
+    foundFlyerDealsCount = flippRes.items.length;
+  } catch {
+    // ignore external fetch errors
+  }
+
+  return {
+    store: matched,
+    slug: matched.slug,
+    foundCouponsCount,
+    foundFlyerDealsCount,
+  };
 }

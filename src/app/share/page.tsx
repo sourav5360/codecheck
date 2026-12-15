@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Share2 } from "lucide-react";
-import { getStoreWithCoupons } from "@/lib/db/repository";
+import { resolveAndDiscoverStore } from "@/lib/db/repository";
 import { extractRootDomain } from "@/lib/utils";
 import { TopBar } from "@/components/TopBar";
 import { FallbackSearchCard } from "@/components/FallbackSearchCard";
@@ -18,13 +18,11 @@ export default async function ShareTargetPage({
   const domain = extractRootDomain(rawInput);
 
   if (domain) {
-    const found = await getStoreWithCoupons(domain, { fetchExternal: true });
-    if (found) {
-      redirect(`/stores/${encodeURIComponent(found.store.slug)}`);
-    }
+    const resolved = await resolveAndDiscoverStore({ query: domain });
+    redirect(`/stores/${encodeURIComponent(resolved.slug)}`);
   }
 
-  const label = domain || sp.title || rawInput || "this store";
+  const label = sp.title || rawInput || "this store";
 
   return (
     <>
@@ -44,15 +42,14 @@ export default async function ShareTargetPage({
             Share-to-Check looked up{" "}
             <strong className="font-semibold text-zinc-800 dark:text-zinc-200">
               {label}
-            </strong>{" "}
-            in CodeCheck + DiscountDB
+            </strong>
           </span>
         </div>
 
         <FallbackSearchCard
-          query={domain ? domain.split(".")[0] : label}
+          query={label}
           heading={`No active codes indexed for ${label}`}
-          subtitle="Check the latest community promo codes from the past 30 days:"
+          subtitle="Check the latest community & social promo codes in 1 tap:"
         />
       </main>
     </>

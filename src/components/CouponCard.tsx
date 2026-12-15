@@ -87,6 +87,16 @@ export function CouponCard({
 
   const saved = isCouponSaved(coupon.id);
   const tried = isCouponTried(coupon.id);
+  const compactThumbBadge =
+    typeof computedSavings === "number" && computedSavings > 0
+      ? `-$${computedSavings % 1 === 0 ? computedSavings.toFixed(0) : computedSavings.toFixed(0)}`
+      : coupon.discountType === "percent" && coupon.discountValue
+        ? `${Math.round(coupon.discountValue)}%`
+        : coupon.discountType === "fixed" && coupon.discountValue
+          ? `$${Math.round(coupon.discountValue)}`
+          : coupon.discountType === "free_ship"
+            ? "FREE"
+            : "BOGO";
   const badge = formatDiscountBadge(coupon.discountType, coupon.discountValue, computedSavings);
   const eligibility = getEligibilityPills(coupon);
   const expiry = getExpiryDisplay(coupon.endDate, coupon.isOngoing, nowMs);
@@ -210,10 +220,10 @@ export function CouponCard({
             </div>
           )}
 
-          {/* Compact Discount Pill anchored to bottom-left */}
+          {/* Compact Discount Pill anchored to bottom-left (never truncates) */}
           <span
             className={cn(
-              "absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none tracking-tight shadow-sm",
+              "absolute bottom-1 left-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none tracking-tight shadow-sm whitespace-nowrap",
               computedSavings && computedSavings > 0
                 ? "bg-emerald-600 text-white"
                 : coupon.discountType === "free_ship"
@@ -221,7 +231,7 @@ export function CouponCard({
                   : "bg-zinc-950/90 text-white dark:bg-emerald-600 dark:text-white"
             )}
           >
-            {badge}
+            {compactThumbBadge}
           </span>
         </div>
 
@@ -251,9 +261,14 @@ export function CouponCard({
             )}
           </div>
 
-          {/* Data Point 3: Eligibility Pills (Max 2 compact tags) */}
-          {eligibility.length > 0 && (
+          {/* Data Point 3: Eligibility Pills (Max 2 compact tags) + Full Computed Savings Pill */}
+          {(eligibility.length > 0 || (computedSavings && computedSavings > 0)) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {computedSavings && computedSavings > 0 && (
+                <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {badge}
+                </span>
+              )}
               {eligibility.map((pill) => (
                 <span
                   key={pill}

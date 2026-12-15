@@ -29,16 +29,45 @@ export type SortOption =
   | "expiring_soonest"
   | "newest";
 
+export type StoreCategorySlug =
+  | "phones-tech"
+  | "clothing"
+  | "electronics"
+  | "home"
+  | "groceries"
+  | "food-delivery"
+  | "beauty"
+  | "travel"
+  | "auto";
+
+export const STORE_CATEGORIES: Array<{
+  slug: "all" | StoreCategorySlug;
+  label: string;
+}> = [
+  { slug: "all", label: "All" },
+  { slug: "phones-tech", label: "Phones & Tech" },
+  { slug: "clothing", label: "Clothing" },
+  { slug: "electronics", label: "Electronics" },
+  { slug: "home", label: "Home" },
+  { slug: "groceries", label: "Groceries" },
+  { slug: "food-delivery", label: "Food & Delivery" },
+  { slug: "beauty", label: "Beauty" },
+  { slug: "travel", label: "Travel" },
+  { slug: "auto", label: "Auto" },
+];
+
 export interface StoreDTO {
   id: string;
   name: string;
   slug: string;
   domain: string;
   region: Region;
+  category: StoreCategorySlug;
   logoUrl: string | null;
   storeUrl: string;
   cashbackPortals: string[];
   stackingNote: string | null;
+  discountTip: string | null;
   lastExternalFetchAt: string | null;
   activeCouponCount?: number;
 }

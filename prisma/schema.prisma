@@ -13,14 +13,17 @@ model Store {
   slug                String    @unique
   domain              String    @unique
   region              String    @default("Global") // "CA" | "US" | "Global"
+  category            String    @default("electronics")
   logoUrl             String?   @map("logo_url")
   storeUrl            String    @map("store_url")
   cashbackPortalsJson String?   @map("cashback_portals_json") // JSON array of strings
   stackingNote        String?   @map("stacking_note")
+  discountTip         String?   @map("discount_tip")
   lastExternalFetchAt DateTime? @map("last_external_fetch_at")
   coupons             Coupon[]
 
   @@index([region])
+  @@index([category])
   @@map("stores")
 }
 
