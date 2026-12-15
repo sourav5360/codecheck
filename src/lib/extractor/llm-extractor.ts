@@ -1,6 +1,7 @@
 import type { DiscountType, ExtractedOffer, RawFeedItem } from "../types";
 import { normalizeRegion, slugifyCategory } from "../utils";
 import { extractWithRegex } from "./regex-extractor";
+import { fetchOgImage } from "./og-image";
 
 interface LlmExtractedItem {
   index?: number;
@@ -126,7 +127,10 @@ async function callLlmBatch(batch: RawFeedItem[]): Promise<ExtractedOffer[] | nu
         min_spend: typeof entry.min_spend === "number" ? entry.min_spend : null,
         end_date: entry.end_date ?? null,
         terms: entry.terms ?? null,
-        url: origin.sourceUrl ?? `https://${domain}`,
+        url: origin.productUrlHint ?? origin.sourceUrl ?? `https://${domain}`,
+        product_name: origin.productNameHint ?? null,
+        product_url: origin.productUrlHint ?? null,
+        product_image_url: origin.productImageUrlHint ?? null,
         source_name: origin.sourceName,
         source_url: origin.sourceUrl,
         status: "active",
@@ -169,6 +173,18 @@ export async function extractOffersFromFeedItems(
         if (parsed) output.push(parsed);
       }
     }
+  }
+
+  // Open Graph fallback (og:image) for deals with product_url but no image (2.5s timeout, max 100KB)
+  const needsOg = output.filter((o) => o.product_url && !o.product_image_url).slice(0, 12);
+  if (needsOg.length > 0) {
+    await Promise.allSettled(
+      needsOg.map(async (offer) => {
+        if (!offer.product_url) return;
+        const og = await fetchOgImage(offer.product_url);
+        if (og) offer.product_image_url = og;
+      })
+    );
   }
 
   return output;

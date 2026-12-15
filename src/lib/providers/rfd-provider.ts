@@ -71,6 +71,8 @@ export class RedFlagDealsProvider implements CouponProvider {
               body: bodyParts,
               regionHint: "CA",
               storeNameHint: dealer,
+              productNameHint: (t.title ?? "").replace(/^\[[^\]]+\]\s*/, "").trim().slice(0, 100) || null,
+              productUrlHint: t.offer?.url ?? null,
               publishedAt: t.post_time ?? null,
             };
           });
@@ -101,6 +103,9 @@ export class RedFlagDealsProvider implements CouponProvider {
         title: e.title,
         body: e.description,
         regionHint: "CA",
+        productNameHint: e.title.replace(/^\[[^\]]+\]\s*/, "").trim().slice(0, 100) || null,
+        productUrlHint: e.merchantUrl,
+        productImageUrlHint: e.imageUrl,
         publishedAt: e.pubDate,
       }));
 

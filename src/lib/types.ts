@@ -64,6 +64,9 @@ export interface CouponDTO {
   newUsersOnly: boolean;
   region: Region;
   url: string | null;
+  productName: string | null;
+  productUrl: string | null;
+  productImageUrl: string | null;
   sourceName: SourceName;
   sourceUrl: string | null;
   startDate: string | null;
@@ -116,6 +119,9 @@ export interface RawFeedItem {
   categoryHint?: string;
   storeNameHint?: string;
   storeDomainHint?: string;
+  productNameHint?: string | null;
+  productUrlHint?: string | null;
+  productImageUrlHint?: string | null;
   publishedAt?: string | null;
 }
 
@@ -137,6 +143,9 @@ export interface ExtractedOffer {
   end_date: string | null;
   terms: string | null;
   url?: string | null;
+  product_name?: string | null;
+  product_url?: string | null;
+  product_image_url?: string | null;
   source_name: SourceName;
   source_url?: string | null;
   status?: "active" | "expired" | "suspended";

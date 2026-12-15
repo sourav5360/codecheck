@@ -38,6 +38,24 @@ const FAILURE_REASONS: Array<{ value: FailureReason; label: string }> = [
   { value: "invalid", label: "Invalid" },
 ];
 
+const MONOGRAM_COLORS = [
+  "bg-emerald-600 text-white",
+  "bg-indigo-600 text-white",
+  "bg-sky-600 text-white",
+  "bg-amber-600 text-white",
+  "bg-rose-600 text-white",
+  "bg-violet-600 text-white",
+  "bg-teal-600 text-white",
+];
+
+function getMonogramColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return MONOGRAM_COLORS[Math.abs(hash) % MONOGRAM_COLORS.length];
+}
+
 export function CouponCard({
   coupon,
   hideStoreLink = false,
@@ -57,6 +75,9 @@ export function CouponCard({
   const [inlinePrompt, setInlinePrompt] = useState<"hidden" | "ask" | "reason" | "done">("hidden");
   const [voting, setVoting] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [imgTier, setImgTier] = useState<"product" | "favicon" | "monogram">(() =>
+    coupon.productImageUrl ? "product" : "favicon"
+  );
 
   const saved = isCouponSaved(coupon.id);
   const tried = isCouponTried(coupon.id);
@@ -65,11 +86,23 @@ export function CouponCard({
   const expiry = getExpiryDisplay(coupon.endDate, coupon.isOngoing, nowMs);
   const lastVerifiedLabel = formatRelativeTime(coupon.lastVerifiedAt, nowMs);
 
+  const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(coupon.store.domain)}&sz=128`;
+  const monogram = coupon.store.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
   useEffect(() => {
     if (expiry.state !== "urgent") return;
     const timer = setInterval(() => setNowMs(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, [expiry.state]);
+
+  const handleImageError = () => {
+    setImgTier((prev) => (prev === "product" ? "favicon" : "monogram"));
+  };
 
   const handleCopy = async () => {
     try {
@@ -108,7 +141,9 @@ export function CouponCard({
     setTimeout(() => setInlinePrompt("hidden"), 1800);
   };
 
-  const targetUrl = coupon.url || coupon.store.storeUrl;
+  const hasProductUrl = Boolean(coupon.productUrl);
+  const secondaryUrl = coupon.productUrl || coupon.store.storeUrl;
+  const secondaryLabel = hasProductUrl ? "View Product" : "Open Store";
   const isDealOnly = coupon.offerType === "deal";
 
   return (
@@ -120,24 +155,58 @@ export function CouponCard({
           : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
       )}
     >
-      {/* Data Points 1, 2 & 3 */}
+      {/* Top Section: 64x64 Thumbnail (with anchored Discount Pill) + Title & Eligibility */}
       <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            "shrink-0 rounded-xl px-2.5 py-1.5 text-center text-xs font-extrabold tracking-tight",
-            computedSavings && computedSavings > 0
-              ? "bg-emerald-600 text-white dark:bg-emerald-500/25 dark:text-emerald-300"
-              : muted
-                ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
-                : coupon.discountType === "free_ship"
-                  ? "bg-sky-600 text-white dark:bg-sky-500/20 dark:text-sky-300"
-                  : "bg-zinc-950 text-white dark:bg-emerald-500/20 dark:text-emerald-300"
+        {/* Data Point 1: 64x64 Rounded Thumbnail with 3-Tier Fallback & Anchored Discount Pill */}
+        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-zinc-200/80 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/80">
+          {imgTier === "product" && coupon.productImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={coupon.productImageUrl}
+              alt={coupon.productName || coupon.store.name}
+              loading="lazy"
+              onError={handleImageError}
+              className="h-full w-full object-cover"
+            />
+          ) : imgTier === "favicon" ? (
+            <div className="flex h-full w-full items-center justify-center bg-white p-3 dark:bg-zinc-900">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={faviconUrl}
+                alt={coupon.store.name}
+                loading="lazy"
+                onError={handleImageError}
+                className="h-9 w-9 object-contain"
+              />
+            </div>
+          ) : (
+            <div
+              className={cn(
+                "flex h-full w-full items-center justify-center text-base font-extrabold tracking-tight",
+                getMonogramColor(coupon.store.domain)
+              )}
+            >
+              {monogram}
+            </div>
           )}
-        >
-          {badge}
+
+          {/* Compact Discount Pill anchored to bottom-left */}
+          <span
+            className={cn(
+              "absolute bottom-1 left-1 max-w-[calc(100%-8px)] truncate rounded-md px-1.5 py-0.5 text-[10px] font-extrabold leading-none tracking-tight shadow-sm",
+              computedSavings && computedSavings > 0
+                ? "bg-emerald-600 text-white"
+                : coupon.discountType === "free_ship"
+                  ? "bg-sky-600 text-white"
+                  : "bg-zinc-950/90 text-white dark:bg-emerald-600 dark:text-white"
+            )}
+          >
+            {badge}
+          </span>
         </div>
 
         <div className="min-w-0 flex-1">
+          {/* Data Point 2: Store + Short Title (1 line max) */}
           <div className="flex items-center gap-1.5">
             <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
               {hideStoreLink ? (
@@ -162,6 +231,7 @@ export function CouponCard({
             )}
           </div>
 
+          {/* Data Point 3: Eligibility Pills (Max 2 compact tags) */}
           {eligibility.length > 0 && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {eligibility.map((pill) => (
@@ -174,41 +244,41 @@ export function CouponCard({
               ))}
             </div>
           )}
-        </div>
-      </div>
 
-      {/* Data Point 4: Trust & 3-State Expiry Line */}
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-        <div className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-          <ShieldCheck
-            className={cn(
-              "h-3.5 w-3.5 shrink-0",
-              coupon.successRate >= 80
-                ? "text-emerald-600 dark:text-emerald-400"
-                : coupon.successRate >= 55
-                  ? "text-amber-500"
-                  : "text-zinc-400"
-            )}
-          />
-          <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-            {coupon.successRate}% worked
-          </span>
-          <span className="text-zinc-400 dark:text-zinc-600">·</span>
-          <span>{lastVerifiedLabel}</span>
-        </div>
+          {/* Data Point 4: Trust & 3-State Expiry Line */}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+            <div className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400">
+              <ShieldCheck
+                className={cn(
+                  "h-3.5 w-3.5 shrink-0",
+                  coupon.successRate >= 80
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : coupon.successRate >= 55
+                      ? "text-amber-500"
+                      : "text-zinc-400"
+                )}
+              />
+              <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                {coupon.successRate}% worked
+              </span>
+              <span className="text-zinc-400 dark:text-zinc-600">·</span>
+              <span>{lastVerifiedLabel}</span>
+            </div>
 
-        <div
-          className={cn(
-            "inline-flex items-center gap-1 font-medium",
-            expiry.state === "urgent"
-              ? "text-amber-600 dark:text-amber-400"
-              : expiry.state === "expired"
-                ? "text-red-600 dark:text-red-400"
-                : "text-zinc-500 dark:text-zinc-400"
-          )}
-        >
-          <Clock className="h-3 w-3 shrink-0" />
-          <span>{expiry.label}</span>
+            <div
+              className={cn(
+                "inline-flex items-center gap-1 font-medium",
+                expiry.state === "urgent"
+                  ? "text-amber-600 dark:text-amber-400"
+                  : expiry.state === "expired"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-zinc-500 dark:text-zinc-400"
+              )}
+            >
+              <Clock className="h-3 w-3 shrink-0" />
+              <span>{expiry.label}</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -216,14 +286,14 @@ export function CouponCard({
       <div className="mt-3 flex items-center gap-2">
         {isDealOnly ? (
           <a
-            href={targetUrl || "#"}
+            href={secondaryUrl || "#"}
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-11 flex-1 items-center justify-between gap-2 rounded-xl bg-zinc-900 px-3.5 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
           >
             <span className="text-xs">No code needed</span>
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold dark:bg-black/10">
-              Open Deal
+              {secondaryLabel}
               <ExternalLink className="h-3.5 w-3.5" />
             </span>
           </a>
@@ -231,12 +301,12 @@ export function CouponCard({
           <button
             type="button"
             onClick={handleCopy}
-            className="flex h-11 flex-1 items-center justify-between gap-2 rounded-xl bg-emerald-600 px-3.5 text-sm font-semibold text-white transition-all hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            className="flex h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white transition-all hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-600 dark:hover:bg-emerald-500"
           >
             <span className="truncate font-mono text-[13px] tracking-wide">
               {coupon.code}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-black/15 px-2.5 py-1 text-xs font-semibold">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-black/15 px-2 py-1 text-xs font-semibold">
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
@@ -252,6 +322,19 @@ export function CouponCard({
           </button>
         )}
 
+        {!isDealOnly && secondaryUrl && (
+          <a
+            href={secondaryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-100 active:scale-95 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <span className="hidden xs:inline sm:inline">{secondaryLabel}</span>
+            <span className="sm:hidden">{hasProductUrl ? "Product" : "Store"}</span>
+            <ExternalLink className="h-3.5 w-3.5 text-zinc-500" />
+          </a>
+        )}
+
         <button
           type="button"
           onClick={() => toggleSavedCoupon(coupon.id)}
@@ -265,19 +348,6 @@ export function CouponCard({
         >
           <Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} />
         </button>
-
-        {!isDealOnly && targetUrl && (
-          <a
-            href={targetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open ${coupon.store.name}`}
-            title={`Open ${coupon.store.name}`}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            <ExternalLink className="h-4 w-4" />
-          </a>
-        )}
       </div>
 
       {/* Inline Feedback Bar */}
@@ -345,7 +415,7 @@ export function CouponCard({
         </div>
       )}
 
-      {/* Hidden Details: Terms + Original Source Link */}
+      {/* Hidden Details: Product Name, Full Terms & Original Source Thread/Video Link */}
       <div className="mt-2 border-t border-zinc-100 pt-2 dark:border-zinc-800/80">
         <button
           type="button"
@@ -359,6 +429,11 @@ export function CouponCard({
 
         {showDetails && (
           <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+            {coupon.productName && (
+              <p className="font-medium text-zinc-800 dark:text-zinc-200">
+                Item: {coupon.productName}
+              </p>
+            )}
             {coupon.terms && <p>{coupon.terms}</p>}
             {coupon.maxDiscount && (
               <p className="text-[11px] text-zinc-500">

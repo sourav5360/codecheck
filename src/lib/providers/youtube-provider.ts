@@ -1,4 +1,5 @@
 import type { RawFeedItem } from "../types";
+import { unwrapRedirectUrl } from "../extractor/og-image";
 import type { CouponProvider, CouponProviderResult } from "./types";
 
 const TARGETED_QUERIES = [
@@ -11,12 +12,25 @@ const TARGETED_QUERIES = [
 const PROMO_KEYWORD_REGEX =
   /\b(?:promo\s*code|discount\s*code|coupon\s*code|use\s+code|code\s*[:#]|%\s*off|\$\d+\s*off)\b/i;
 
+function extractProductLinkFromDescription(description: string): string | null {
+  const lines = description.split(/\r?\n/);
+  // Prefer a URL on the same line (or adjacent line) as promo keywords
+  for (let i = 0; i < lines.length; i++) {
+    if (PROMO_KEYWORD_REGEX.test(lines[i])) {
+      const windowText = [lines[i - 1] ?? "", lines[i], lines[i + 1] ?? ""].join(" ");
+      const match = windowText.match(/https?:\/\/[^\s"'<>)]+/i);
+      if (match?.[0] && !/youtube\.com|youtu\.be|instagram\.com|twitter\.com|x\.com|tiktok\.com/i.test(match[0])) {
+        return unwrapRedirectUrl(match[0]);
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Provider 4: YouTube Creator Code Provider.
- * - Activated only when YOUTUBE_API_KEY is set.
- * - Caps search.list to <= 5 calls/sync (past 7 days) to stay well under the 100/day quota.
- * - Batches up to 50 video IDs into a single videos.list?part=snippet call (1 quota unit)
- *   to read full untruncated descriptions, then filters for promo keywords.
+ * - Saves snippet.thumbnails.medium.url as fallback thumbnail.
+ * - Extracts any product/sponsor link paired with the promo code in the description.
  */
 export class YouTubeCreatorProvider implements CouponProvider {
   readonly name = "youtube" as const;
@@ -32,7 +46,6 @@ export class YouTubeCreatorProvider implements CouponProvider {
     const publishedAfter = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const videoIds = new Set<string>();
 
-    // Max 5 search.list calls per sync
     for (const query of TARGETED_QUERIES.slice(0, 5)) {
       try {
         const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
@@ -63,7 +76,6 @@ export class YouTubeCreatorProvider implements CouponProvider {
     const batchedIds = Array.from(videoIds).slice(0, 50);
     if (batchedIds.length === 0) return { rawItems: [] };
 
-    // Single videos.list call (1 quota unit) for full untruncated descriptions
     try {
       const videosUrl = new URL("https://www.googleapis.com/youtube/v3/videos");
       videosUrl.searchParams.set("part", "snippet");
@@ -86,8 +98,10 @@ export class YouTubeCreatorProvider implements CouponProvider {
         const description = typeof snippet?.description === "string" ? snippet.description : "";
         const title = typeof snippet?.title === "string" ? snippet.title : "";
 
-        // Pass only descriptions containing promo keywords to the extractor
         if (!id || !PROMO_KEYWORD_REGEX.test(description)) continue;
+
+        const thumbnailUrl = snippet?.thumbnails?.medium?.url ?? snippet?.thumbnails?.default?.url ?? null;
+        const productUrl = extractProductLinkFromDescription(description);
 
         rawItems.push({
           sourceGuid: `youtube:${id}`,
@@ -96,6 +110,9 @@ export class YouTubeCreatorProvider implements CouponProvider {
           title,
           body: description.slice(0, 1500),
           regionHint: "Global",
+          productNameHint: title.slice(0, 100),
+          productUrlHint: productUrl,
+          productImageUrlHint: thumbnailUrl,
           publishedAt: snippet?.publishedAt ?? null,
         });
       }

@@ -6,7 +6,8 @@ const DEFAULT_DEALNEWS_RSS = "https://www.dealnews.com/?rss=1";
 
 /**
  * Provider 3: DealNews & Custom RSS Provider (US/Global).
- * Fetches DealNews RSS plus any comma-separated URLs in EXTRA_RSS_FEEDS.
+ * Extracts <media:thumbnail>, <enclosure>, or first <img> for product_image_url
+ * and unwraps direct merchant product URLs where possible.
  */
 export class DealNewsRssProvider implements CouponProvider {
   readonly name = "dealnews" as const;
@@ -44,6 +45,9 @@ export class DealNewsRssProvider implements CouponProvider {
             title: entry.title,
             body: entry.description,
             regionHint: isCanadian ? "CA" : "US",
+            productNameHint: entry.title.slice(0, 100),
+            productUrlHint: entry.merchantUrl,
+            productImageUrlHint: entry.imageUrl,
             publishedAt: entry.pubDate,
           });
         }

@@ -186,8 +186,144 @@ export const SEED_STORES: SeedStoreDefinition[] = [
   },
 ];
 
+const SEED_PRODUCT_META: Record<
+  string,
+  { product_name: string; product_url: string; product_image_url: string }
+> = {
+  AUDIO15CA: {
+    product_name: "Sony WH-1000XM5 Wireless Headphones",
+    product_url: "https://www.bestbuy.ca/en-ca/category/headphones/20001",
+    product_image_url: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=200&q=80",
+  },
+  TECH50CA: {
+    product_name: "ASUS Zenbook 14 OLED Laptop",
+    product_url: "https://www.bestbuy.ca/en-ca/category/laptops/20352",
+    product_image_url: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=200&q=80",
+  },
+  SAVE20BB: {
+    product_name: "KitchenAid & Small Kitchen Appliances",
+    product_url: "https://www.bestbuy.com/site/home-appliances/small-kitchen-appliances/abcat0912000.c",
+    product_image_url: "https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=200&q=80",
+  },
+  SMART30: {
+    product_name: "Philips Hue & Nest Smart Home Bundles",
+    product_url: "https://www.bestbuy.com/site/smart-home/abcat0900000.c",
+    product_image_url: "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=200&q=80",
+  },
+  ANKER25CA: {
+    product_name: "Anker Nano II 65W GaN USB-C Charger",
+    product_url: "https://www.amazon.ca/s?k=anker+gan+charger",
+    product_image_url: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=200&q=80",
+  },
+  "DEAL-BB-OLED": {
+    product_name: "LG C4 65-inch 4K OLED Smart TV",
+    product_url: "https://www.bestbuy.com/site/tvs/oled-tvs/pcmcat301000050010.c",
+    product_image_url: "https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=200&q=80",
+  },
+  HOME20CT: {
+    product_name: "Kitchen & Pantry Storage Organizers",
+    product_url: "https://www.canadiantire.ca/en/cat/home/storage-organization-DC0000733.html",
+    product_image_url: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=200&q=80",
+  },
+  CRAFT15: {
+    product_name: "Mastercraft 200-Piece Socket & Tool Set",
+    product_url: "https://www.canadiantire.ca/en/cat/tools-hardware/hand-tools-DC0002016.html",
+    product_image_url: "https://images.unsplash.com/photo-1581147036324-c1c9bf85b4c2?auto=format&fit=crop&w=200&q=80",
+  },
+  HDHOME10: {
+    product_name: "Smart Thermostats & LED Pendant Lighting",
+    product_url: "https://www.homedepot.com/b/Lighting/N-5yc1vZbvn5",
+    product_image_url: "https://images.unsplash.com/photo-1513506003901-1e6a229e2d15?auto=format&fit=crop&w=200&q=80",
+  },
+  PATIO25HD: {
+    product_name: "Ryobi 40V Cordless Lawn & Patio Equipment",
+    product_url: "https://www.homedepot.com/b/Outdoors-Outdoor-Power-Equipment/N-5yc1vZbx5c",
+    product_image_url: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=200&q=80",
+  },
+  CLEAN20CA: {
+    product_name: "Household Cleaning & Laundry Bundles",
+    product_url: "https://www.amazon.ca/s?k=subscribe+and+save+household",
+    product_image_url: "https://images.unsplash.com/photo-1583947215259-38e31be8751f?auto=format&fit=crop&w=200&q=80",
+  },
+  GROCERY40: {
+    product_name: "Same-Day Fresh Grocery Delivery",
+    product_url: "https://www.ubereats.com/category/grocery",
+    product_image_url: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=200&q=80",
+  },
+  CART15NOW: {
+    product_name: "Costco & Aldi Same-Day Grocery Delivery",
+    product_url: "https://www.instacart.com/store/costco/storefront",
+    product_image_url: "https://images.unsplash.com/photo-1588964895597-cfccd6e2dbf9?auto=format&fit=crop&w=200&q=80",
+  },
+  BREW15CA: {
+    product_name: "Kicking Horse & Lavazza Whole Bean Coffee",
+    product_url: "https://www.amazon.ca/s?k=kicking+horse+coffee",
+    product_image_url: "https://images.unsplash.com/photo-1511920170033-f8396924c348?auto=format&fit=crop&w=200&q=80",
+  },
+  EXTRA10WMTM: {
+    product_name: "Lululemon We Made Too Much Activewear",
+    product_url: "https://shop.lululemon.com/c/sale",
+    product_image_url: "https://images.unsplash.com/photo-1518310383802-640c2de311b2?auto=format&fit=crop&w=200&q=80",
+  },
+  RUN25NIKE: {
+    product_name: "Nike Pegasus 41 & Running Shoes",
+    product_url: "https://www.nike.com/w/running-shoes-37v7jzy7ok",
+    product_image_url: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=200&q=80",
+  },
+  GEAR50BOGO: {
+    product_name: "Nike Everyday Cushioned Training Socks",
+    product_url: "https://www.nike.com/w/socks-7ny3q",
+    product_image_url: "https://images.unsplash.com/photo-1586350977771-b3b0abd50c82?auto=format&fit=crop&w=200&q=80",
+  },
+  LUXE25SDM: {
+    product_name: "Luxury Fragrance & Skincare Sets",
+    product_url: "https://www.shoppersdrugmart.ca/en/beauty",
+    product_image_url: "https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=200&q=80",
+  },
+  APPSTAY12: {
+    product_name: "Pay Now Boutique & Resort Hotels",
+    product_url: "https://www.expedia.com/Hotels",
+    product_image_url: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=200&q=80",
+  },
+  BUNDLE50EXP: {
+    product_name: "Flight + Hotel Vacation Packages",
+    product_url: "https://www.expedia.com/Vacation-Packages",
+    product_image_url: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=200&q=80",
+  },
+  ACFLY15CA: {
+    product_name: "Air Canada Canada & US Economy Fares",
+    product_url: "https://www.aircanada.com/ca/en/aco/home/book/special-offers.html",
+    product_image_url: "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=200&q=80",
+  },
+  BRAKE15AZ: {
+    product_name: "Duralast Gold Brake Pads & Rotor Kits",
+    product_url: "https://www.autozone.com/brakes-and-traction-control",
+    product_image_url: "https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?auto=format&fit=crop&w=200&q=80",
+  },
+  TIRES40CA: {
+    product_name: "Michelin & MotoMaster 4-Tire Sets",
+    product_url: "https://www.canadiantire.ca/en/automotive/tires-wheels.html",
+    product_image_url: "https://images.unsplash.com/photo-1578844251758-2f71da64c96f?auto=format&fit=crop&w=200&q=80",
+  },
+  NOTION50PRO: {
+    product_name: "Notion Plus Annual Workspace Plan",
+    product_url: "https://www.notion.so/pricing",
+    product_image_url: "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=200&q=80",
+  },
+  NORD72SAFE: {
+    product_name: "NordVPN 2-Year Plan + 3 Extra Months",
+    product_url: "https://nordvpn.com/pricing/",
+    product_image_url: "https://images.unsplash.com/photo-1563986768609-322da13575f3?auto=format&fit=crop&w=200&q=80",
+  },
+  SOFT25BBCA: {
+    product_name: "Microsoft 365 & Adobe Creative Cloud Digital Cards",
+    product_url: "https://www.bestbuy.ca/en-ca/category/software/20359",
+    product_image_url: "https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=200&q=80",
+  },
+};
+
 export function buildSeedOffers(): ExtractedOffer[] {
-  return [
+  const baseOffers: ExtractedOffer[] = [
     // === ELECTRONICS ===
     {
       store_name: "Best Buy Canada",
@@ -1406,4 +1542,15 @@ export function buildSeedOffers(): ExtractedOffer[] {
       last_verified_at: hoursAgo(14),
     },
   ];
+
+  return baseOffers.map((offer) => {
+    const meta = SEED_PRODUCT_META[offer.code];
+    if (!meta) return offer;
+    return {
+      ...offer,
+      product_name: meta.product_name,
+      product_url: meta.product_url,
+      product_image_url: meta.product_image_url,
+    };
+  });
 }

@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS coupons (
   new_users_only BOOLEAN NOT NULL DEFAULT FALSE,
   region TEXT NOT NULL DEFAULT 'Global', -- 'CA' | 'US' | 'Global'
   url TEXT,
+  product_name TEXT,
+  product_url TEXT,
+  product_image_url TEXT,
   source_name TEXT NOT NULL DEFAULT 'manual', -- 'discountdb' | 'rfd' | 'dealnews' | 'youtube' | 'manual' | 'seed'
   source_url TEXT,
   start_date TIMESTAMPTZ,
