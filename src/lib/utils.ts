@@ -305,6 +305,12 @@ export function formatSourceLabel(source: SourceName): string {
       return "RedFlagDeals";
     case "dealnews":
       return "DealNews";
+    case "amazon_drops":
+      return "Amazon Drops";
+    case "slickdeals":
+      return "Slickdeals";
+    case "smartcanucks":
+      return "SmartCanucks";
     case "youtube":
       return "YouTube";
     case "social":

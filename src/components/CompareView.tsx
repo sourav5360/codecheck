@@ -18,6 +18,7 @@ import {
   Tag,
 } from "lucide-react";
 import type {
+  AmazonProductResult,
   FlyerItemDTO,
   FlyerResponse,
   ProductComparisonItem,
@@ -305,14 +306,152 @@ function CompareResultCard({
   );
 }
 
+function AmazonResultCard({
+  item,
+  onTrackPrice,
+}: {
+  item: AmazonProductResult;
+  onTrackPrice: (target: {
+    productName: string;
+    productUrl: string | null;
+    currentPrice: number;
+  }) => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  return (
+    <article className="rounded-2xl border border-zinc-200 bg-white p-3.5 transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-zinc-700">
+      <div className="flex items-start gap-3">
+        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-zinc-200/80 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/80">
+          {!imgFailed && item.thumbnailUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={item.thumbnailUrl}
+              alt={item.title}
+              loading="lazy"
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-amber-500 text-sm font-extrabold text-white">
+              AMZ
+            </div>
+          )}
+          {item.saveWithCoupon && (
+            <span className="absolute bottom-1 left-1 rounded-md bg-violet-600 px-1.5 py-0.5 text-[9px] font-extrabold leading-none text-white shadow-sm">
+              COUPON
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-zinc-950 dark:text-zinc-50">
+            {item.title}
+          </h3>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {item.saveWithCoupon && (
+              <span className="inline-flex items-center rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                {item.saveWithCoupon}
+              </span>
+            )}
+            {item.badges.slice(0, 2).map((b) => (
+              <span
+                key={b}
+                className={cn(
+                  "inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold",
+                  /deal|limited|save/i.test(b)
+                    ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                    : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                )}
+              >
+                {b}
+              </span>
+            ))}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            {typeof item.price === "number" ? (
+              <span className="text-base font-extrabold text-zinc-950 dark:text-zinc-50">
+                ${item.price.toFixed(2)}
+              </span>
+            ) : (
+              <span className="text-xs font-semibold text-zinc-500">See price on Amazon</span>
+            )}
+            {typeof item.originalPrice === "number" &&
+              typeof item.price === "number" &&
+              item.originalPrice > item.price && (
+                <span className="text-xs text-zinc-400 line-through">
+                  ${item.originalPrice.toFixed(2)}
+                </span>
+              )}
+            <span className="text-[11px] font-medium text-zinc-400">{item.currency}</span>
+            {item.rating && (
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                · ★ {item.rating.toFixed(1)}
+                {item.reviewsCount ? ` (${item.reviewsCount.toLocaleString()})` : ""}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <a
+          href={item.productUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700"
+        >
+          {item.saveWithCoupon ? "Open & Clip on Amazon.ca" : "View on Amazon.ca"}
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+
+        <a
+          href={item.camelUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Check Amazon.ca price history on CamelCamelCamel"
+          className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-semibold text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
+        >
+          <LineChart className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">History</span>
+        </a>
+
+        {typeof item.price === "number" && (
+          <button
+            type="button"
+            onClick={() =>
+              onTrackPrice({
+                productName: item.title,
+                productUrl: item.productUrl,
+                currentPrice: item.price as number,
+              })
+            }
+            title="Track target price drop"
+            aria-label="Track price drop"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
+          >
+            <BellPlus className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function CompareView() {
   const { region, postalCode } = useApp();
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"flyers" | "online">("flyers");
+  const [mode, setMode] = useState<"flyers" | "amazon" | "online">("flyers");
   const [onSaleOnly, setOnSaleOnly] = useState(false);
+  const [amazonDealsOnly, setAmazonDealsOnly] = useState(false);
 
   const [loadingFlyers, setLoadingFlyers] = useState(false);
   const [flyerData, setFlyerData] = useState<FlyerResponse | null>(null);
+
+  const [loadingAmazon, setLoadingAmazon] = useState(false);
+  const [amazonData, setAmazonData] = useState<ProductSearchResponse | null>(null);
 
   const [loadingOnline, setLoadingOnline] = useState(false);
   const [onlineData, setOnlineData] = useState<ProductSearchResponse | null>(null);
@@ -399,22 +538,52 @@ export function CompareView() {
     }
   };
 
+  const runAmazonSearch = async (searchText: string) => {
+    const clean = searchText.trim();
+    if (clean.length < 2) return;
+    setLoadingAmazon(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        q: clean,
+        region: "CA",
+        engine: "amazon",
+      });
+      const res = await fetch(`/api/products/search?${params.toString()}`);
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Amazon.ca search failed");
+        return;
+      }
+      setAmazonData(json as ProductSearchResponse);
+    } catch {
+      setError("Network error while searching Amazon.ca.");
+    } finally {
+      setLoadingAmazon(false);
+    }
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (mode === "flyers") {
       // Runs Local Flyers by default so SerpApi/Serper credits are never spent unnecessarily
       setOnlineData(null);
+      setAmazonData(null);
       runFlyerSearch(query);
+    } else if (mode === "amazon") {
+      runAmazonSearch(query);
     } else {
       runOnlineSearch(query, onSaleOnly);
     }
   };
 
-  const handleSwitchMode = (nextMode: "flyers" | "online") => {
+  const handleSwitchMode = (nextMode: "flyers" | "amazon" | "online") => {
     setMode(nextMode);
     if (query.trim().length < 2) return;
     if (nextMode === "flyers" && !flyerData) {
       runFlyerSearch(query);
+    } else if (nextMode === "amazon" && !amazonData) {
+      runAmazonSearch(query);
     } else if (nextMode === "online" && !onlineData) {
       runOnlineSearch(query, onSaleOnly);
     }
@@ -428,7 +597,12 @@ export function CompareView() {
     }
   };
 
-  const isLoading = mode === "flyers" ? loadingFlyers : loadingOnline;
+  const isLoading =
+    mode === "flyers" ? loadingFlyers : mode === "amazon" ? loadingAmazon : loadingOnline;
+
+  const displayedAmazonResults = (amazonData?.amazonResults ?? []).filter((item) =>
+    amazonDealsOnly ? item.hasDeal : true
+  );
 
   return (
     <>
@@ -528,12 +702,12 @@ export function CompareView() {
             </button>
           </div>
 
-          {/* Segmented Mode Pills: Local Flyers | Online + Codes */}
+          {/* Segmented Mode Pills: Local Flyers (Free) | Amazon.ca + Coupons | Compare All Stores */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div
               role="tablist"
               aria-label="Compare mode"
-              className="inline-flex rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-900"
+              className="inline-flex flex-wrap rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-900"
             >
               <button
                 type="button"
@@ -541,7 +715,7 @@ export function CompareView() {
                 aria-selected={mode === "flyers"}
                 onClick={() => handleSwitchMode("flyers")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
                   mode === "flyers"
                     ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
                     : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
@@ -553,21 +727,51 @@ export function CompareView() {
               <button
                 type="button"
                 role="tab"
+                aria-selected={mode === "amazon"}
+                onClick={() => handleSwitchMode("amazon")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+                  mode === "amazon"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                )}
+              >
+                <Tag className="h-3.5 w-3.5 text-amber-500" />
+                Amazon.ca + Coupons
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={mode === "online"}
                 onClick={() => handleSwitchMode("online")}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
                   mode === "online"
                     ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
                     : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                 )}
               >
                 <Scale className="h-3.5 w-3.5" />
-                Online + Codes
+                Compare All Stores
               </button>
             </div>
 
-            {mode === "online" ? (
+            {mode === "amazon" ? (
+              <button
+                type="button"
+                aria-pressed={amazonDealsOnly}
+                onClick={() => setAmazonDealsOnly((v) => !v)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                  amazonDealsOnly
+                    ? "border-violet-500/50 bg-violet-50 text-violet-700 dark:border-violet-500/40 dark:bg-violet-950/50 dark:text-violet-300"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                )}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                Has Coupon / Deal Only
+              </button>
+            ) : mode === "online" ? (
               <button
                 type="button"
                 aria-pressed={onSaleOnly}
@@ -593,7 +797,7 @@ export function CompareView() {
         </form>
 
         {/* Quick Search Chips */}
-        {!flyerData && !onlineData && !isLoading && (
+        {!flyerData && !amazonData && !onlineData && !isLoading && (
           <div className="mt-4">
             <p className="mb-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
               Try searching local flyers:
@@ -606,6 +810,7 @@ export function CompareView() {
                   onClick={() => {
                     setQuery(term);
                     if (mode === "flyers") runFlyerSearch(term);
+                    else if (mode === "amazon") runAmazonSearch(term);
                     else runOnlineSearch(term, onSaleOnly);
                   }}
                   className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-emerald-800 dark:hover:text-emerald-400"
@@ -630,14 +835,24 @@ export function CompareView() {
               <span>
                 {flyerData.items.length} local flyer deal{flyerData.items.length === 1 ? "" : "s"} near {flyerData.postalCode}
               </span>
-              <button
-                type="button"
-                onClick={() => handleSwitchMode("online")}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-semibold text-zinc-800 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                Check Online Prices
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode("amazon")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  <Tag className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  Search Amazon.ca + Coupons
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode("online")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-semibold text-zinc-800 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Compare All Stores
+                </button>
+              </div>
             </div>
 
             {flyerData.items.length === 0 ? (
@@ -645,14 +860,24 @@ export function CompareView() {
                 <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                   No local weekly flyer matches for &quot;{query}&quot; near {flyerData.postalCode}.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchMode("online")}
-                  className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Check Online Prices + Codes
-                </button>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode("amazon")}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-white hover:bg-amber-600"
+                  >
+                    <Tag className="h-3.5 w-3.5" />
+                    Search Amazon.ca + Coupons
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode("online")}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Compare All Stores
+                  </button>
+                </div>
               </div>
             ) : (
               flyerData.items.map((item) => (
@@ -667,6 +892,64 @@ export function CompareView() {
                       currentPrice: fi.currentPrice,
                     });
                     setTargetPriceInput((fi.currentPrice * 0.85).toFixed(2));
+                  }}
+                />
+              ))
+            )}
+          </section>
+        )}
+
+        {/* AMAZON.CA + CLIPPABLE COUPONS RESULTS */}
+        {mode === "amazon" && amazonData && (
+          <section className="mt-4 space-y-3" aria-label="Amazon.ca results with clippable coupons">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+              <span>
+                {displayedAmazonResults.length} Amazon.ca result
+                {displayedAmazonResults.length === 1 ? "" : "s"}
+                {amazonDealsOnly ? " with coupons or deals" : ""}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href="https://www.amazon.ca/coupons"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-400"
+                >
+                  All Amazon.ca Coupons →
+                </a>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {amazonData.cached ? (
+                    <>
+                      <Database className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      Cached 6h · 0 credits
+                    </>
+                  ) : amazonData.provider === "demo" ? (
+                    <>
+                      <Sparkles className="h-3 w-3 text-amber-500" />
+                      Demo mode
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      Live Amazon.ca (SerpApi)
+                    </>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {displayedAmazonResults.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
+                No Amazon.ca items matched your filter. Try turning off &quot;Has Coupon / Deal Only&quot;.
+              </div>
+            ) : (
+              displayedAmazonResults.map((item) => (
+                <AmazonResultCard
+                  key={item.asin}
+                  item={item}
+                  onTrackPrice={(target) => {
+                    setTrackTarget(target);
+                    setTargetPriceInput((target.currentPrice * 0.85).toFixed(2));
                   }}
                 />
               ))

@@ -4,9 +4,12 @@ import { buildSeedOffers } from "../providers/mock-seed-adapter";
 import { BRAND_DIRECTORY } from "../providers/brand-directory";
 import { SEED_STORE_PERKS } from "../providers/brand-perks";
 import {
+  AmazonDropsProvider,
   DealNewsRssProvider,
   DiscountDbProvider,
   RedFlagDealsProvider,
+  SlickdealsProvider,
+  SmartCanucksProvider,
   YouTubeCreatorProvider,
 } from "../providers";
 import { extractOffersFromFeedItems } from "../extractor/llm-extractor";
@@ -54,6 +57,7 @@ interface MemoryState {
   coupons: CouponDTO[];
   syncItems: Set<string>;
   syncRuns: SyncRunDTO[];
+  lastSyncSummary: SyncSummary | null;
   verificationLogs: Array<{
     id: string;
     couponId: string;
@@ -200,6 +204,8 @@ function getMemoryState(): MemoryState {
       productName: offer.product_name ?? null,
       productUrl: offer.product_url ?? null,
       productImageUrl: offer.product_image_url ?? null,
+      salePrice: offer.sale_price ?? null,
+      originalPrice: offer.original_price ?? null,
       sourceName: offer.source_name,
       sourceUrl: offer.source_url ?? null,
       startDate: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
@@ -243,6 +249,7 @@ function getMemoryState(): MemoryState {
         createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       },
     ],
+    lastSyncSummary: null,
     verificationLogs: [],
     watchlists: [],
     priceWatches: [],
@@ -265,7 +272,9 @@ function mapPrismaCoupon(row: PrismaCouponWithRelations): CouponDTO {
     categoryId: row.categoryId,
     code: row.code,
     normalizedCode: row.normalizedCode,
-    offerType: (row.offerType === "deal" ? "deal" : "code") as OfferType,
+    offerType: (row.offerType === "deal" || row.offerType === "clip_coupon"
+      ? row.offerType
+      : "code") as OfferType,
     title: row.title,
     terms: row.terms,
     discountType: row.discountType as DiscountType,
@@ -362,8 +371,21 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
         status: params.includeExpired ? { in: ["active", "expired"] } : "active",
       };
 
-      if (params.codesOnly) {
+      const effectiveOfferMode =
+        params.offerMode ?? (params.codesOnly ? "codes" : "all");
+
+      if (effectiveOfferMode === "codes") {
         where.offerType = "code";
+      } else if (effectiveOfferMode === "amazon_drops") {
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          {
+            OR: [
+              { store: { domain: "amazon.ca" } },
+              { sourceName: "amazon_drops" },
+            ],
+          },
+        ];
       }
 
       if (!params.includeExpired) {
@@ -418,9 +440,18 @@ export async function listCoupons(params: CouponQueryParams = {}): Promise<Coupo
   const nowMs = now.getTime();
   const in48hMs = in48h.getTime();
   const q = params.q?.trim().toLowerCase() ?? "";
+  const effectiveOfferMode =
+    params.offerMode ?? (params.codesOnly ? "codes" : "all");
 
   const filtered = mem.coupons.filter((c) => {
-    if (params.codesOnly && c.offerType !== "code") return false;
+    if (effectiveOfferMode === "codes" && c.offerType !== "code") return false;
+    if (
+      effectiveOfferMode === "amazon_drops" &&
+      c.store.domain !== "amazon.ca" &&
+      c.sourceName !== "amazon_drops"
+    ) {
+      return false;
+    }
 
     if (params.includeExpired) {
       if (c.status !== "active" && c.status !== "expired") return false;
@@ -684,6 +715,8 @@ export async function upsertExtractedOffers(
         productName: offer.product_name ?? null,
         productUrl: offer.product_url ?? null,
         productImageUrl: offer.product_image_url ?? null,
+        salePrice: offer.sale_price ?? null,
+        originalPrice: offer.original_price ?? null,
         sourceName: offer.source_name,
         sourceUrl: offer.source_url ?? null,
         startDate: now.toISOString(),
@@ -1331,6 +1364,10 @@ export async function getLastSyncRun(): Promise<SyncRunDTO | null> {
   return mem.syncRuns[0] ?? null;
 }
 
+export function getLastSyncSummary(): SyncSummary | null {
+  return getMemoryState().lastSyncSummary;
+}
+
 export async function checkManualSyncCooldown(): Promise<{
   allowed: boolean;
   retryAfterSeconds: number;
@@ -1433,6 +1470,9 @@ export async function runMultiSourceSync(
 ): Promise<SyncSummary> {
   const providers = [
     new RedFlagDealsProvider(),
+    new AmazonDropsProvider(),
+    new SlickdealsProvider(),
+    new SmartCanucksProvider(),
     new DealNewsRssProvider(),
     new YouTubeCreatorProvider(),
   ];
@@ -1448,23 +1488,41 @@ export async function runMultiSourceSync(
     try {
       const result = await provider.fetch();
       const rawItems = result.rawItems ?? [];
-      const unseenItems = await filterUnseenGuids(rawItems);
-      const extracted =
-        unseenItems.length > 0 ? await extractOffersFromFeedItems(unseenItems) : [];
+      const directOffers = result.offers ?? [];
+      let extracted: ExtractedOffer[] = [];
+      let fetchedCount = 0;
 
-      const { added, updated } = await upsertExtractedOffers(extracted);
-      await markGuidsProcessed(unseenItems);
+      if (directOffers.length > 0) {
+        // Pre-parsed structured feeds (e.g., CamelCamelCamel Amazon.ca drops) — 0 LLM tokens
+        fetchedCount += directOffers.length;
+        extracted = [...directOffers];
+      }
+
+      if (rawItems.length > 0) {
+        fetchedCount += rawItems.length;
+        const unseenItems = await filterUnseenGuids(rawItems);
+        if (unseenItems.length > 0) {
+          const fromRaw = await extractOffersFromFeedItems(unseenItems);
+          extracted.push(...fromRaw);
+          await markGuidsProcessed(unseenItems);
+        }
+      }
+
+      const { added, updated } =
+        extracted.length > 0
+          ? await upsertExtractedOffers(extracted)
+          : { added: 0, updated: 0 };
 
       if (added > 0) {
         newlyExtractedOffers.push(...extracted);
       }
 
-      totalFetched += rawItems.length;
+      totalFetched += fetchedCount;
       totalAdded += added;
       totalUpdated += updated;
       sourceSummaries.push({
         name: provider.name,
-        fetched: rawItems.length,
+        fetched: fetchedCount,
         added,
       });
     } catch (err) {
@@ -1559,7 +1617,7 @@ export async function runMultiSourceSync(
     });
   }
 
-  return {
+  const summary: SyncSummary = {
     triggerType,
     itemsFetched: totalFetched,
     codesAdded: totalAdded,
@@ -1570,6 +1628,9 @@ export async function runMultiSourceSync(
     sources: sourceSummaries,
     lastSyncAt: now.toISOString(),
   };
+
+  getMemoryState().lastSyncSummary = summary;
+  return summary;
 }
 
 export async function listWatchlists(): Promise<WatchlistDTO[]> {

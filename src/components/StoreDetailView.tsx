@@ -178,6 +178,19 @@ export function StoreDetailView({
 
           {/* Easy Perks Strip (filtered by user's local My Perks profile) */}
           <EasyPerksStrip store={store} perks={perks} />
+
+          {/* Zero-Credit Amazon.ca Clippable Coupons Portal Shortcut */}
+          {store.domain.toLowerCase() === "amazon.ca" && (
+            <a
+              href="https://www.amazon.ca/coupons"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/80 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 dark:hover:bg-amber-950/50"
+            >
+              <span>Browse All Amazon.ca Clippable Coupons →</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            </a>
+          )}
         </section>
 
         {/* Cart-Total Savings Ranker (Store Pages Only) */}

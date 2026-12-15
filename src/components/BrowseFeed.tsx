@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Award, ChevronRight, Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
+import { Award, ChevronRight, ExternalLink, Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
 import {
   CATEGORIES_LIST,
   FOOD_SUBCATEGORIES,
@@ -39,7 +39,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
   const [foodSub, setFoodSub] = useState<
     "all" | "delivery-apps" | "pizza-fast-food" | "meal-kits"
   >("all");
-  const [codesOnly, setCodesOnly] = useState<boolean>(true);
+  const [offerMode, setOfferMode] = useState<"all" | "codes" | "amazon_drops">("all");
   const [showFlyers, setShowFlyers] = useState<boolean>(false);
   const [showEasyPerks, setShowEasyPerks] = useState<boolean>(false);
   const [perkStores, setPerkStores] = useState<StoreWithPerksDTO[]>([]);
@@ -88,24 +88,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       .catch(() => undefined)
       .finally(() => setLoadingFlyers(false));
 
-    const displayedCoupons =
-    selectedCategory === "food-delivery" && foodSub !== "all"
-      ? coupons.filter((c) => {
-          const hay = `${c.store.name} ${c.store.domain} ${c.title}`.toLowerCase();
-          if (foodSub === "delivery-apps") {
-            return /uber\s*eats|doordash|skip|instacart/.test(hay);
-          }
-          if (foodSub === "pizza-fast-food") {
-            return /domino|pizza|popeyes|harvey|a&w|subway|kfc|burger|chicken/.test(hay);
-          }
-          if (foodSub === "meal-kits") {
-            return /hellofresh|goodfood|chefs\s*plate|meal\s*kit/.test(hay);
-          }
-          return true;
-        })
-      : coupons;
-
-  return () => controller.abort();
+    return () => controller.abort();
   }, [showFlyers, postalCode, selectedCategory, searchQuery]);
 
   const fetchFeed = useCallback(
@@ -116,7 +99,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
         if (searchQuery.trim()) params.set("q", searchQuery.trim());
         params.set("region", region);
         if (selectedCategory !== "all") params.set("category", selectedCategory);
-        params.set("codesOnly", String(codesOnly));
+        params.set("offerMode", offerMode);
         params.set("sort", sort);
         if (expiring48h) params.set("expiring48h", "true");
 
@@ -133,7 +116,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
         setLoading(false);
       }
     },
-    [searchQuery, region, selectedCategory, codesOnly, sort, expiring48h]
+    [searchQuery, region, selectedCategory, offerMode, sort, expiring48h]
   );
 
   useEffect(() => {
@@ -158,7 +141,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       region === "Global" &&
       !searchQuery &&
       selectedCategory === "all" &&
-      codesOnly &&
+      offerMode === "all" &&
       sort === "best_verified" &&
       !expiring48h
     ) {
@@ -172,28 +155,11 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       fetchFeed(controller.signal);
     }, searchQuery ? 180 : 0);
 
-    const displayedCoupons =
-    selectedCategory === "food-delivery" && foodSub !== "all"
-      ? coupons.filter((c) => {
-          const hay = `${c.store.name} ${c.store.domain} ${c.title}`.toLowerCase();
-          if (foodSub === "delivery-apps") {
-            return /uber\s*eats|doordash|skip|instacart/.test(hay);
-          }
-          if (foodSub === "pizza-fast-food") {
-            return /domino|pizza|popeyes|harvey|a&w|subway|kfc|burger|chicken/.test(hay);
-          }
-          if (foodSub === "meal-kits") {
-            return /hellofresh|goodfood|chefs\s*plate|meal\s*kit/.test(hay);
-          }
-          return true;
-        })
-      : coupons;
-
-  return () => {
+    return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [fetchFeed, region, searchQuery, selectedCategory, codesOnly, sort, expiring48h]);
+  }, [fetchFeed, region, searchQuery, selectedCategory, offerMode, sort, expiring48h]);
 
   const displayedCoupons =
     selectedCategory === "food-delivery" && foodSub !== "all"
@@ -329,21 +295,35 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
 
             {!showFlyers && !showEasyPerks && (
               <>
-                {/* Codes Only Toggle (ON by default) */}
-                <button
-                  type="button"
-                  aria-pressed={codesOnly}
-                  onClick={() => setCodesOnly((v) => !v)}
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                    codesOnly
-                      ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300"
-                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                  )}
+                {/* 3-Way Segmented Deal Filter: All Deals | Promo Codes | Amazon Drops */}
+                <div
+                  role="group"
+                  aria-label="Deal type filter"
+                  className="inline-flex h-8 items-center rounded-lg border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
                 >
-                  <Tag className="h-3.5 w-3.5" />
-                  Codes Only
-                </button>
+                  {(
+                    [
+                      { value: "all", label: "All Deals" },
+                      { value: "codes", label: "Promo Codes" },
+                      { value: "amazon_drops", label: "Amazon Drops" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={offerMode === opt.value}
+                      onClick={() => setOfferMode(opt.value)}
+                      className={cn(
+                        "rounded-md px-2 py-1 text-[11px] font-semibold transition-all",
+                        offerMode === opt.value
+                          ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                          : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
 
                 <label className="relative inline-flex items-center">
                   <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
@@ -469,12 +449,26 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
                 setSelectedCategory("all");
                 setFoodSub("all");
                 setExpiring48h(false);
-                setCodesOnly(true);
+                setOfferMode("all");
               }}
             />
           </div>
         ) : (
           <section aria-label="Active coupon codes" className="space-y-3">
+            {offerMode === "amazon_drops" && (
+              <a
+                href="https://www.amazon.ca/coupons"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/80 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 dark:hover:bg-amber-950/50"
+              >
+                <span className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  Browse All Amazon.ca Clippable Coupons →
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              </a>
+            )}
             {selectedCategory === "food-delivery" && (
               <SocialScanPanel
                 storeName={

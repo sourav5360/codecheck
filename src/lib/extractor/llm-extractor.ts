@@ -144,39 +144,53 @@ async function callLlmBatch(batch: RawFeedItem[]): Promise<ExtractedOffer[] | nu
 }
 
 /**
- * Two-stage extractor:
- * - Batches 5–10 raw items to an OpenAI-compatible free LLM endpoint (Groq / OpenRouter)
- * - Automatically falls back to the fast Stage-1 regex parser if LLM_API_KEY is unset or returns 429
+ * Fast regex-first two-stage extractor:
+ * 1. Runs Stage-1 regex on ALL items first so 250+ daily items never exhaust free LLM limits.
+ * 2. Sends ONLY ambiguous items (capped at 16/sync) to the OpenAI-compatible free LLM endpoint.
+ * 3. Automatically falls back gracefully if LLM_API_KEY is unset or returns HTTP 429.
  */
 export async function extractOffersFromFeedItems(
   items: RawFeedItem[]
 ): Promise<ExtractedOffer[]> {
   if (items.length === 0) return [];
 
-  const BATCH_SIZE = 8;
   const output: ExtractedOffer[] = [];
-  const hasLlmKey = Boolean(process.env.LLM_API_KEY?.trim());
+  const ambiguous: RawFeedItem[] = [];
 
-  for (let i = 0; i < items.length; i += BATCH_SIZE) {
-    const batch = items.slice(i, i + BATCH_SIZE);
-    let extracted: ExtractedOffer[] | null = null;
-
-    if (hasLlmKey) {
-      extracted = await callLlmBatch(batch);
+  for (const item of items) {
+    const parsed = extractWithRegex(item);
+    if (parsed && (parsed.offer_type === "code" || parsed.discount_value !== null)) {
+      output.push(parsed);
+    } else if (ambiguous.length < 16) {
+      ambiguous.push(item);
     }
+  }
 
-    if (extracted && extracted.length > 0) {
-      output.push(...extracted);
-    } else {
-      for (const item of batch) {
-        const parsed = extractWithRegex(item);
-        if (parsed) output.push(parsed);
+  const hasLlmKey = Boolean(process.env.LLM_API_KEY?.trim());
+  const BATCH_SIZE = 8;
+
+  if (hasLlmKey && ambiguous.length > 0) {
+    for (let i = 0; i < ambiguous.length; i += BATCH_SIZE) {
+      const batch = ambiguous.slice(i, i + BATCH_SIZE);
+      const extracted = await callLlmBatch(batch);
+      if (extracted && extracted.length > 0) {
+        output.push(...extracted);
+      } else {
+        for (const item of batch) {
+          const parsed = extractWithRegex(item);
+          if (parsed) output.push(parsed);
+        }
       }
+    }
+  } else {
+    for (const item of ambiguous) {
+      const parsed = extractWithRegex(item);
+      if (parsed) output.push(parsed);
     }
   }
 
   // Open Graph fallback (og:image) for deals with product_url but no image (2.5s timeout, max 100KB)
-  const needsOg = output.filter((o) => o.product_url && !o.product_image_url).slice(0, 12);
+  const needsOg = output.filter((o) => o.product_url && !o.product_image_url).slice(0, 10);
   if (needsOg.length > 0) {
     await Promise.allSettled(
       needsOg.map(async (offer) => {

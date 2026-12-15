@@ -24,8 +24,18 @@ export async function GET(request: NextRequest) {
     const storeId = sp.get("storeId") ?? undefined;
     const storeSlug = sp.get("storeSlug") ?? undefined;
     const storeDomain = sp.get("storeDomain") ?? undefined;
+    const rawOfferMode = sp.get("offerMode");
+    const offerMode =
+      rawOfferMode === "codes" || rawOfferMode === "amazon_drops" || rawOfferMode === "all"
+        ? rawOfferMode
+        : undefined;
     const codesOnlyParam = sp.get("codesOnly");
-    const codesOnly = codesOnlyParam === null ? true : codesOnlyParam !== "false" && codesOnlyParam !== "0";
+    const codesOnly =
+      offerMode === "codes"
+        ? true
+        : offerMode === "all" || offerMode === "amazon_drops"
+          ? false
+          : codesOnlyParam === "true" || codesOnlyParam === "1";
     const rawSort = (sp.get("sort") ?? "best_verified") as SortOption;
     const sort = VALID_SORTS.has(rawSort) ? rawSort : "best_verified";
     const expiring48h = sp.get("expiring48h") === "true" || sp.get("expiring48h") === "1";
@@ -51,6 +61,7 @@ export async function GET(request: NextRequest) {
       storeSlug,
       storeDomain,
       codesOnly,
+      offerMode,
       sort,
       expiring48h,
       includeExpired,

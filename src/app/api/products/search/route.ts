@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { searchAndMatchProducts } from "@/lib/providers/product-search";
+import {
+  searchAmazonCaProducts,
+  searchAndMatchProducts,
+} from "@/lib/providers/product-search";
 import type { Region } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +23,12 @@ export async function GET(request: NextRequest) {
     const rawRegion = (sp.get("region") ?? "CA") as Region;
     const region = VALID_REGIONS.has(rawRegion) ? rawRegion : "CA";
     const onSale = sp.get("onSale") === "true" || sp.get("onSale") === "1";
+    const engine = sp.get("engine") === "amazon" ? "amazon" : "google_shopping";
+
+    if (engine === "amazon") {
+      const response = await searchAmazonCaProducts({ query: q });
+      return NextResponse.json(response);
+    }
 
     const response = await searchAndMatchProducts({
       query: q,

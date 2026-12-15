@@ -161,6 +161,8 @@ export function CouponCard({
   const secondaryUrl = coupon.productUrl || coupon.store.storeUrl;
   const secondaryLabel = hasProductUrl ? "View Product" : "Open Store";
   const isDealOnly = coupon.offerType === "deal";
+  const isClipCoupon = coupon.offerType === "clip_coupon";
+  const isNonCodeOffer = isDealOnly || isClipCoupon;
   const { camelUrl, supportsLowvyn } = getPriceHistoryLinks(coupon.productUrl);
 
   const handleLowvynCheck = async () => {
@@ -261,24 +263,52 @@ export function CouponCard({
             )}
           </div>
 
-          {/* Data Point 3: Eligibility Pills (Max 2 compact tags) + Full Computed Savings Pill */}
-          {(eligibility.length > 0 || (computedSavings && computedSavings > 0)) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {computedSavings && computedSavings > 0 && (
-                <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  {badge}
-                </span>
-              )}
-              {eligibility.map((pill) => (
-                <span
-                  key={pill}
-                  className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                >
-                  {pill}
-                </span>
-              ))}
-            </div>
-          )}
+          {/* Data Point 3: Deal-Type Badge + Eligibility Pills + Sale/Original Price */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {coupon.offerType === "code" ? (
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                CODE: {coupon.code}
+              </span>
+            ) : coupon.offerType === "clip_coupon" ? (
+              <span className="inline-flex items-center rounded-md bg-violet-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                CLIP COUPON
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                PRICE DROP
+                {coupon.discountType === "percent" && coupon.discountValue
+                  ? ` (-${Math.round(coupon.discountValue)}%)`
+                  : ""}
+              </span>
+            )}
+
+            {typeof coupon.salePrice === "number" && coupon.salePrice > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs font-extrabold text-zinc-950 dark:text-zinc-50">
+                ${coupon.salePrice.toFixed(2)}
+                {typeof coupon.originalPrice === "number" &&
+                  coupon.originalPrice > coupon.salePrice && (
+                    <span className="font-normal text-zinc-400 line-through">
+                      ${coupon.originalPrice.toFixed(2)}
+                    </span>
+                  )}
+              </span>
+            )}
+
+            {computedSavings && computedSavings > 0 && (
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                {badge}
+              </span>
+            )}
+
+            {eligibility.slice(0, 2).map((pill) => (
+              <span
+                key={pill}
+                className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+              >
+                {pill}
+              </span>
+            ))}
+          </div>
 
           {/* Data Point 4: Trust & 3-State Expiry Line */}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
@@ -319,14 +349,21 @@ export function CouponCard({
 
       {/* Data Point 5: Action Row */}
       <div className="mt-3 flex items-center gap-2">
-        {isDealOnly ? (
+        {isNonCodeOffer ? (
           <a
             href={secondaryUrl || "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex h-11 flex-1 items-center justify-between gap-2 rounded-xl bg-zinc-900 px-3.5 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
+            className={cn(
+              "flex h-11 flex-1 items-center justify-between gap-2 rounded-xl px-3.5 text-sm font-semibold text-white transition",
+              isClipCoupon
+                ? "bg-violet-600 hover:bg-violet-700"
+                : "bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
+            )}
           >
-            <span className="text-xs">No code needed</span>
+            <span className="text-xs">
+              {isClipCoupon ? "Clip coupon on page" : "Direct price drop"}
+            </span>
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold dark:bg-black/10">
               {secondaryLabel}
               <ExternalLink className="h-3.5 w-3.5" />
@@ -357,7 +394,7 @@ export function CouponCard({
           </button>
         )}
 
-        {!isDealOnly && secondaryUrl && (
+        {!isNonCodeOffer && secondaryUrl && (
           <a
             href={secondaryUrl}
             target="_blank"
@@ -370,7 +407,7 @@ export function CouponCard({
           </a>
         )}
 
-        {!isDealOnly && (
+        {!isNonCodeOffer && (
           <button
             type="button"
             onClick={() => setBarcodeOpen(true)}

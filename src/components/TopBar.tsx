@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Award, Check, MapPin, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
+import { Award, Check, ChevronDown, MapPin, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
 import { useApp } from "./AppProviders";
 import type { Region } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
@@ -36,6 +36,7 @@ export function TopBar({
   const pathname = usePathname();
   const [scannerOpen, setScannerOpen] = useState(false);
   const [perksOpen, setPerksOpen] = useState(false);
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [postalOpen, setPostalOpen] = useState(false);
   const [postalDraft, setPostalDraft] = useState("");
   const [postalError, setPostalError] = useState(false);
@@ -47,12 +48,32 @@ export function TopBar({
     theme,
     toggleTheme,
     lastSyncAt,
+    lastSyncSummary,
     refreshingFeeds,
     refreshMessage,
     triggerManualRefresh,
   } = useApp();
 
   const updatedLabel = lastSyncAt ? `Updated ${formatRelativeTime(lastSyncAt)}` : "Refresh";
+
+  const formatSourceShort = (name: string) => {
+    switch (name) {
+      case "rfd":
+        return "RFD";
+      case "amazon_drops":
+        return "Amazon";
+      case "slickdeals":
+        return "Slickdeals";
+      case "smartcanucks":
+        return "SmartCanucks";
+      case "dealnews":
+        return "DealNews";
+      case "youtube":
+        return "YouTube";
+      default:
+        return name;
+    }
+  };
 
   const handleSavePostal = (e: FormEvent) => {
     e.preventDefault();
@@ -117,22 +138,75 @@ export function TopBar({
               <span className="hidden sm:inline">My Perks</span>
             </button>
 
-            {/* Compact Manual Refresh Button */}
-            <button
-              type="button"
-              onClick={triggerManualRefresh}
-              disabled={refreshingFeeds}
-              title={updatedLabel}
-              aria-label="Refresh coupon feeds"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", refreshingFeeds && "animate-spin text-emerald-600")}
-              />
-              <span className="hidden sm:inline">
-                {refreshingFeeds ? "Syncing…" : updatedLabel}
-              </span>
-            </button>
+            {/* Compact Manual Refresh & Sync Diagnostics Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSyncMenuOpen((v) => !v)}
+                title={updatedLabel}
+                aria-label="Refresh coupon feeds and view sync diagnostics"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5", refreshingFeeds && "animate-spin text-emerald-600")}
+                />
+                <span className="hidden sm:inline">
+                  {refreshingFeeds ? "Syncing…" : updatedLabel}
+                </span>
+                <ChevronDown className="h-3 w-3 opacity-60" />
+              </button>
+
+              {syncMenuOpen && (
+                <div className="absolute right-0 top-10 z-50 w-72 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl dark:border-zinc-800 dark:bg-zinc-900">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                      Feed Sync Diagnostics
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSyncMenuOpen(false)}
+                      aria-label="Close sync diagnostics"
+                      className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {lastSyncSummary ? (
+                    <div className="mt-2 space-y-1.5 rounded-xl bg-zinc-50 p-2.5 text-[11px] dark:bg-zinc-950/70">
+                      <p className="font-semibold text-zinc-800 dark:text-zinc-200">
+                        Last sync: {lastSyncSummary.codesAdded} added ({lastSyncSummary.itemsFetched} fetched)
+                      </p>
+                      <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">
+                        {lastSyncSummary.sources
+                          .map((s) =>
+                            s.error
+                              ? `${formatSourceShort(s.name)}: err`
+                              : `${formatSourceShort(s.name)}: ${s.fetched}`
+                          )
+                          .join(" · ")}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-2 rounded-xl bg-zinc-50 p-2.5 text-[11px] text-zinc-500 dark:bg-zinc-950/70 dark:text-zinc-400">
+                      {updatedLabel}. Tap Refresh Now to pull live deals from RFD, Amazon Drops, Slickdeals, SmartCanucks &amp; DealNews.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={refreshingFeeds}
+                    onClick={() => {
+                      triggerManualRefresh();
+                    }}
+                    className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <RefreshCw className={cn("h-3.5 w-3.5", refreshingFeeds && "animate-spin")} />
+                    {refreshingFeeds ? "Syncing 6 free feeds…" : "Refresh Feeds Now"}
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Compact Postal / ZIP Selector */}
             <div className="relative">

@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
-import { getLastSyncRun } from "@/lib/db/repository";
+import { getLastSyncRun, getLastSyncSummary } from "@/lib/db/repository";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const lastRun = await getLastSyncRun();
+  const [lastRun, lastSummary] = await Promise.all([
+    getLastSyncRun(),
+    Promise.resolve(getLastSyncSummary()),
+  ]);
   return NextResponse.json({
-    lastSyncAt: lastRun?.createdAt ?? null,
+    lastSyncAt: lastSummary?.lastSyncAt ?? lastRun?.createdAt ?? null,
     lastRun,
+    lastSummary,
   });
 }

@@ -19,6 +19,7 @@ import {
   type Region,
   type SavingsEntry,
   type StorePerkDTO,
+  type SyncSummary,
 } from "@/lib/types";
 
 export interface CopiedCouponSession {
@@ -70,6 +71,7 @@ interface AppContextValue {
   ) => Promise<{ coupon: CouponDTO; demoted: boolean } | null>;
   subscribeCouponUpdate: (listener: CouponUpdateListener) => () => void;
   lastSyncAt: string | null;
+  lastSyncSummary: SyncSummary | null;
   refreshingFeeds: boolean;
   refreshMessage: string | null;
   triggerManualRefresh: () => Promise<void>;
@@ -108,6 +110,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const [lastCopied, setLastCopied] = useState<CopiedCouponSession | null>(null);
   const [showReturnPrompt, setShowReturnPrompt] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [lastSyncSummary, setLastSyncSummary] = useState<SyncSummary | null>(null);
   const [refreshingFeeds, setRefreshingFeeds] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
@@ -215,6 +218,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.lastSyncAt) setLastSyncAt(d.lastSyncAt);
+        if (d?.lastSummary) setLastSyncSummary(d.lastSummary);
       })
       .catch(() => undefined);
 
@@ -570,9 +574,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         setRefreshMessage(data.error ?? "Recently refreshed. Try again in a few minutes.");
       } else if (res.ok) {
         if (data.lastSyncAt) setLastSyncAt(data.lastSyncAt);
+        if (Array.isArray(data.sources)) setLastSyncSummary(data as SyncSummary);
         setRefreshMessage(
           data.codesAdded > 0
-            ? `Added ${data.codesAdded} new code${data.codesAdded === 1 ? "" : "s"}`
+            ? `Added ${data.codesAdded} new deal${data.codesAdded === 1 ? "" : "s"}`
             : "Feeds up to date"
         );
         syncListeners.forEach((fn) => fn());
@@ -631,6 +636,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       submitVerification,
       subscribeCouponUpdate,
       lastSyncAt,
+      lastSyncSummary,
       refreshingFeeds,
       refreshMessage,
       triggerManualRefresh,
@@ -668,6 +674,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       submitVerification,
       subscribeCouponUpdate,
       lastSyncAt,
+      lastSyncSummary,
       refreshingFeeds,
       refreshMessage,
       triggerManualRefresh,

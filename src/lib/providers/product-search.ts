@@ -1,4 +1,10 @@
-import type { CouponDTO, ProductComparisonItem, ProductSearchResponse, Region } from "../types";
+import type {
+  AmazonProductResult,
+  CouponDTO,
+  ProductComparisonItem,
+  ProductSearchResponse,
+  Region,
+} from "../types";
 import {
   computeCartSavings,
   extractRootDomain,
@@ -470,9 +476,241 @@ export async function searchAndMatchProducts(params: {
     query: cleanQuery,
     region: params.region,
     onSale: params.onSale,
+    engine: "google_shopping",
     provider,
     cached: isCacheHit,
     cacheExpiresAt,
     results,
+  };
+}
+
+async function fetchAmazonCaFromSerpApi(
+  query: string
+): Promise<AmazonProductResult[] | null> {
+  const apiKey = process.env.SERPAPI_KEY?.trim();
+  if (!apiKey) return null;
+
+  const url = new URL("https://serpapi.com/search.json");
+  url.searchParams.set("engine", "amazon");
+  url.searchParams.set("amazon_domain", "amazon.ca");
+  url.searchParams.set("k", query);
+  url.searchParams.set("api_key", apiKey);
+
+  try {
+    const res = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (res.status === 429 || !res.ok) return null;
+    const data = await res.json();
+    const items = Array.isArray(data?.organic_results) ? data.organic_results : [];
+    const results: AmazonProductResult[] = [];
+
+    for (const item of items.slice(0, 20)) {
+      const asin = String(item.asin ?? "").trim().toUpperCase();
+      if (!asin) continue;
+      const price = parseNumericPrice(
+        item.extracted_price ?? item.price?.raw ?? item.price
+      );
+      const originalPrice = parseNumericPrice(
+        item.extracted_old_price ??
+          item.old_price ??
+          item.price_upper ??
+          item.original_price?.raw ??
+          item.original_price
+      );
+
+      const badges: string[] = [];
+      if (Array.isArray(item.badges)) {
+        for (const b of item.badges) {
+          if (typeof b === "string" && b.trim()) badges.push(b.trim());
+          else if (b && typeof b.text === "string" && b.text.trim())
+            badges.push(b.text.trim());
+        }
+      }
+      if (typeof item.badge === "string" && item.badge.trim()) {
+        badges.push(item.badge.trim());
+      }
+      if (item.is_prime && !badges.some((b) => /prime/i.test(b))) {
+        badges.push("Prime");
+      }
+
+      let saveWithCoupon: string | null = null;
+      if (typeof item.save_with_coupon === "string" && item.save_with_coupon.trim()) {
+        saveWithCoupon = item.save_with_coupon.trim();
+      } else if (
+        item.save_with_coupon &&
+        typeof item.save_with_coupon === "object"
+      ) {
+        const rawCoupon =
+          item.save_with_coupon.raw ??
+          item.save_with_coupon.text ??
+          item.save_with_coupon.discount;
+        if (typeof rawCoupon === "string" && rawCoupon.trim()) {
+          saveWithCoupon = rawCoupon.trim();
+        }
+      } else if (typeof item.coupon === "string" && item.coupon.trim()) {
+        saveWithCoupon = item.coupon.trim();
+      }
+
+      const productUrl =
+        typeof item.link === "string" && item.link.startsWith("http")
+          ? item.link
+          : `https://www.amazon.ca/dp/${asin}`;
+
+      const hasDeal =
+        Boolean(saveWithCoupon) ||
+        Boolean(originalPrice && price && originalPrice > price) ||
+        badges.some((b) => /deal|save|off|coupon|limited/i.test(b));
+
+      results.push({
+        asin,
+        title: String(item.title ?? query).trim(),
+        productUrl,
+        thumbnailUrl: typeof item.thumbnail === "string" ? item.thumbnail : null,
+        price,
+        originalPrice:
+          originalPrice && price && originalPrice > price ? originalPrice : null,
+        currency: "CAD",
+        rating: typeof item.rating === "number" ? item.rating : null,
+        reviewsCount: typeof item.reviews === "number" ? item.reviews : null,
+        badges,
+        saveWithCoupon,
+        hasDeal,
+        camelUrl: `https://ca.camelcamelcamel.com/product/${asin}`,
+      });
+    }
+
+    return results;
+  } catch {
+    return null;
+  }
+}
+
+function buildDemoAmazonCaResults(query: string): AmazonProductResult[] {
+  const cleanQ = query.trim();
+  return [
+    {
+      asin: "B09V3KXJPB",
+      title: `${cleanQ} — Fast-Charge Pro Edition (Ships from Amazon.ca)`,
+      productUrl: "https://www.amazon.ca/dp/B09V3KXJPB",
+      thumbnailUrl:
+        "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=200&q=80",
+      price: 39.99,
+      originalPrice: 69.99,
+      currency: "CAD",
+      rating: 4.7,
+      reviewsCount: 3420,
+      badges: ["Limited time deal", "Prime"],
+      saveWithCoupon: "Save $10.00 with coupon",
+      hasDeal: true,
+      camelUrl: "https://ca.camelcamelcamel.com/product/B09V3KXJPB",
+    },
+    {
+      asin: "B0C6KKQ7ZP",
+      title: `${cleanQ} — Compact Multi-Port Value Pack`,
+      productUrl: "https://www.amazon.ca/dp/B0C6KKQ7ZP",
+      thumbnailUrl:
+        "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=200&q=80",
+      price: 49.99,
+      originalPrice: 59.99,
+      currency: "CAD",
+      rating: 4.6,
+      reviewsCount: 1185,
+      badges: ["Prime"],
+      saveWithCoupon: "Save 20% with coupon",
+      hasDeal: true,
+      camelUrl: "https://ca.camelcamelcamel.com/product/B0C6KKQ7ZP",
+    },
+    {
+      asin: "B089TQ82WT",
+      title: `${cleanQ} — Everyday Essential Model (Amazon's Choice)`,
+      productUrl: "https://www.amazon.ca/dp/B089TQ82WT",
+      thumbnailUrl:
+        "https://images.unsplash.com/photo-1581147036324-c1c9bf85b4c2?auto=format&fit=crop&w=200&q=80",
+      price: 89.98,
+      originalPrice: 139.99,
+      currency: "CAD",
+      rating: 4.8,
+      reviewsCount: 4910,
+      badges: ["Limited time deal", "Amazon's Choice"],
+      saveWithCoupon: null,
+      hasDeal: true,
+      camelUrl: "https://ca.camelcamelcamel.com/product/B089TQ82WT",
+    },
+    {
+      asin: "B07VGRJDFY",
+      title: `${cleanQ} — Standard Retail Version`,
+      productUrl: "https://www.amazon.ca/dp/B07VGRJDFY",
+      thumbnailUrl:
+        "https://images.unsplash.com/photo-1513506003901-1e6a229e2d15?auto=format&fit=crop&w=200&q=80",
+      price: 34.99,
+      originalPrice: null,
+      currency: "CAD",
+      rating: 4.5,
+      reviewsCount: 820,
+      badges: ["Prime"],
+      saveWithCoupon: null,
+      hasDeal: false,
+      camelUrl: "https://ca.camelcamelcamel.com/product/B07VGRJDFY",
+    },
+  ];
+}
+
+/**
+ * Live On-Demand Amazon.ca + Clippable Coupon Search (SerpApi engine=amazon).
+ * Cached for 6 hours in product_search_cache so repeated lookups cost 0 credits.
+ */
+export async function searchAmazonCaProducts(params: {
+  query: string;
+}): Promise<ProductSearchResponse> {
+  const cleanQuery = params.query.trim();
+  const queryKey = `amazon_ca:${cleanQuery.toLowerCase()}`;
+
+  const cached = await getCachedProductSearch(queryKey);
+  let amazonResults: AmazonProductResult[] | null = null;
+  let provider: "serpapi" | "serper" | "demo" = "demo";
+  let isCacheHit = false;
+  let cacheExpiresAt = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+
+  if (cached) {
+    try {
+      amazonResults = JSON.parse(cached.resultsJson) as AmazonProductResult[];
+      provider = cached.provider;
+      isCacheHit = true;
+      cacheExpiresAt = cached.expiresAt;
+    } catch {
+      amazonResults = null;
+    }
+  }
+
+  if (!amazonResults) {
+    const live = await fetchAmazonCaFromSerpApi(cleanQuery);
+    if (live && live.length > 0) {
+      amazonResults = live;
+      provider = "serpapi";
+    } else {
+      amazonResults = buildDemoAmazonCaResults(cleanQuery);
+      provider = "demo";
+    }
+
+    cacheExpiresAt = await setCachedProductSearch({
+      queryKey,
+      region: "CA",
+      provider,
+      resultsJson: JSON.stringify(amazonResults),
+    });
+  }
+
+  return {
+    query: cleanQuery,
+    region: "CA",
+    onSale: false,
+    engine: "amazon",
+    provider,
+    cached: isCacheHit,
+    cacheExpiresAt,
+    results: [],
+    amazonResults,
   };
 }

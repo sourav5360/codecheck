@@ -1,6 +1,6 @@
 export type Region = "CA" | "US" | "Global";
 
-export type OfferType = "code" | "deal";
+export type OfferType = "code" | "deal" | "clip_coupon";
 
 export type DiscountType = "percent" | "fixed" | "free_ship" | "bogo";
 
@@ -8,6 +8,9 @@ export type SourceName =
   | "discountdb"
   | "rfd"
   | "dealnews"
+  | "amazon_drops"
+  | "slickdeals"
+  | "smartcanucks"
   | "youtube"
   | "social"
   | "manual"
@@ -89,6 +92,8 @@ export interface CouponDTO {
   terms: string | null;
   discountType: DiscountType;
   discountValue: number | null;
+  salePrice?: number | null;
+  originalPrice?: number | null;
   maxDiscount: number | null;
   minSpend: number | null;
   isSitewide: boolean;
@@ -135,6 +140,7 @@ export interface CouponQueryParams {
   storeSlug?: string;
   storeDomain?: string;
   codesOnly?: boolean;
+  offerMode?: "all" | "codes" | "amazon_drops";
   sort?: SortOption;
   expiring48h?: boolean;
   includeExpired?: boolean;
@@ -168,6 +174,8 @@ export interface ExtractedOffer {
   title: string;
   discount_type: DiscountType;
   discount_value: number | null;
+  sale_price?: number | null;
+  original_price?: number | null;
   max_discount: number | null;
   min_spend: number | null;
   is_sitewide?: boolean;
@@ -230,14 +238,32 @@ export interface ProductComparisonItem {
   estimatedNetPrice: number;
 }
 
+export interface AmazonProductResult {
+  asin: string;
+  title: string;
+  productUrl: string;
+  thumbnailUrl: string | null;
+  price: number | null;
+  originalPrice: number | null;
+  currency: string;
+  rating: number | null;
+  reviewsCount: number | null;
+  badges: string[];
+  saveWithCoupon: string | null;
+  hasDeal: boolean;
+  camelUrl: string;
+}
+
 export interface ProductSearchResponse {
   query: string;
   region: Region;
   onSale: boolean;
+  engine?: "google_shopping" | "amazon";
   provider: "serpapi" | "serper" | "demo";
   cached: boolean;
   cacheExpiresAt: string;
   results: ProductComparisonItem[];
+  amazonResults?: AmazonProductResult[];
 }
 
 export interface FlyerItemDTO {
