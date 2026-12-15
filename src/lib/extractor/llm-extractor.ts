@@ -27,7 +27,7 @@ Return ONLY a valid JSON object with an "items" array. Each element must have:
   "store_name": string,
   "store_domain": string (bare domain like "bestbuy.ca"),
   "region": "CA" | "US" | "Global",
-  "category": "electronics" | "household-home" | "groceries-food" | "fashion" | "health-beauty" | "travel" | "automotive" | "software",
+  "category": "electronics" | "household-home" | "groceries" | "food-delivery" | "fashion" | "health-beauty" | "travel" | "automotive" | "software",
   "offer_type": "code" | "deal",
   "code": string or null (uppercase promo code if offer_type is "code"),
   "title": string (concise 1-line offer summary, max 90 chars),

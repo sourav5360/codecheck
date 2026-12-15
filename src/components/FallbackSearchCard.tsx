@@ -17,7 +17,7 @@ export function FallbackSearchCard({
   onReset,
 }: FallbackSearchCardProps) {
   const target = query.trim() || "online store";
-  const { redditUrl, rfdUrl } = buildFallbackSearchUrls(target);
+  const { redditUrl, rfdUrl, xUrl, tiktokUrl } = buildFallbackSearchUrls(target);
 
   return (
     <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center dark:border-zinc-800 dark:bg-zinc-900/60">
@@ -29,10 +29,10 @@ export function FallbackSearchCard({
       </h2>
       <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
         {subtitle ??
-          "Check community threads from the past 30 days in 1 tap:"}
+          "Check recent community & social posts in 1 tap (0 API credits):"}
       </p>
 
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
+      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <a
           href={redditUrl}
           target="_blank"
@@ -50,6 +50,26 @@ export function FallbackSearchCard({
           className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-50 active:scale-[0.99] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
         >
           Search RedFlagDeals (30d)
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+
+        <a
+          href={xUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-50 active:scale-[0.99] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+        >
+          Search X (7d)
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+
+        <a
+          href={tiktokUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-4 text-xs font-semibold text-zinc-900 transition hover:bg-zinc-50 active:scale-[0.99] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+        >
+          Search TikTok (30d)
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </div>

@@ -19,6 +19,7 @@ import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
 import { FallbackSearchCard } from "./FallbackSearchCard";
+import { SocialScanPanel } from "./SocialScanPanel";
 
 interface StoreDetailViewProps {
   store: StoreDTO;
@@ -38,7 +39,7 @@ export function StoreDetailView({
   const [showExpired, setShowExpired] = useState(false);
 
   const pinned = isStorePinned(store.domain);
-  const { redditUrl, rfdUrl } = buildFallbackSearchUrls(store.name);
+  const { redditUrl, rfdUrl, xUrl, tiktokUrl } = buildFallbackSearchUrls(store.name);
 
   useEffect(() => {
     return subscribeCouponUpdate((updated, demoted) => {
@@ -268,17 +269,22 @@ export function StoreDetailView({
           </section>
         )}
 
+        {/* On-Demand Social Media Code Scan (Past 7d, Cached 12h) */}
+        <div className="mt-5">
+          <SocialScanPanel storeName={store.name} />
+        </div>
+
         {/* Subtle Backup Community Search Links on Populated Store Pages */}
         {rankedCoupons.length > 0 && (
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-zinc-200/70 pt-4 text-xs text-zinc-500 dark:border-zinc-800/70 dark:text-zinc-400">
-            <span>Need more?</span>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-2 border-t border-zinc-200/70 pt-4 text-xs text-zinc-500 dark:border-zinc-800/70 dark:text-zinc-400">
+            <span>Free 1-tap search:</span>
             <a
               href={redditUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-emerald-600 dark:text-zinc-300 dark:hover:text-emerald-400"
             >
-              Search Reddit (30d)
+              Reddit (30d)
               <ExternalLink className="h-3 w-3" />
             </a>
             <a
@@ -287,7 +293,25 @@ export function StoreDetailView({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-emerald-600 dark:text-zinc-300 dark:hover:text-emerald-400"
             >
-              Search RedFlagDeals (30d)
+              RedFlagDeals (30d)
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <a
+              href={xUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-emerald-600 dark:text-zinc-300 dark:hover:text-emerald-400"
+            >
+              X (7d)
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <a
+              href={tiktokUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:text-emerald-600 dark:text-zinc-300 dark:hover:text-emerald-400"
+            >
+              TikTok (30d)
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>

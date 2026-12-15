@@ -163,6 +163,7 @@ function getMemoryState(): MemoryState {
       minSpend: offer.min_spend,
       isSitewide: Boolean(offer.is_sitewide),
       newUsersOnly: Boolean(offer.new_users_only),
+      isAppExclusive: Boolean(offer.is_app_exclusive),
       region: normalizeRegion(offer.region),
       url: offer.url ?? store.storeUrl,
       productName: offer.product_name ?? null,
@@ -240,6 +241,7 @@ function mapPrismaCoupon(row: PrismaCouponWithRelations): CouponDTO {
     minSpend: row.minSpend,
     isSitewide: row.isSitewide,
     newUsersOnly: row.newUsersOnly,
+    isAppExclusive: row.isAppExclusive,
     region: normalizeRegion(row.region),
     url: row.url,
     productName: row.productName,
@@ -558,6 +560,7 @@ export async function upsertExtractedOffers(
               minSpend: offer.min_spend,
               isSitewide: Boolean(offer.is_sitewide),
               newUsersOnly: Boolean(offer.new_users_only),
+              isAppExclusive: Boolean(offer.is_app_exclusive),
               region: normalizeRegion(offer.region),
               url: offer.url ?? store.storeUrl,
               productName: offer.product_name ?? null,
@@ -636,6 +639,7 @@ export async function upsertExtractedOffers(
         minSpend: offer.min_spend,
         isSitewide: Boolean(offer.is_sitewide),
         newUsersOnly: Boolean(offer.new_users_only),
+        isAppExclusive: Boolean(offer.is_app_exclusive),
         region: normalizeRegion(offer.region),
         url: offer.url ?? store.storeUrl,
         productName: offer.product_name ?? null,
@@ -1092,6 +1096,7 @@ export async function submitUserCoupon(input: SubmitCouponInput): Promise<{
     minSpend: input.minSpend ?? null,
     isSitewide: false,
     newUsersOnly: false,
+    isAppExclusive: false,
     region: input.region,
     url: input.storeUrl?.trim() || store.storeUrl,
     productName: null,
@@ -1584,8 +1589,9 @@ export async function setCachedProductSearch(input: {
   region: Region;
   provider: "serpapi" | "serper" | "demo";
   resultsJson: string;
+  ttlHours?: number;
 }): Promise<string> {
-  const expiresAt = new Date(Date.now() + SIX_HOURS_MS);
+  const expiresAt = new Date(Date.now() + (input.ttlHours ?? 6) * 60 * 60 * 1000);
   const prisma = getPrismaClient();
 
   if (prisma) {

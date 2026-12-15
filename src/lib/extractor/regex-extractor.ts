@@ -202,8 +202,10 @@ function inferCategory(text: string, hint?: string): string {
     return "automotive";
   if (/skincare|beauty|makeup|fragrance|shampoo|vitamin|sephora|drug\s+mart/.test(t))
     return "health-beauty";
-  if (/grocery|food|ubereats|doordash|instacart|coffee|restaurant|meal/.test(t))
-    return "groceries-food";
+  if (/uber\s*eats|doordash|skipthedishes|domino|pizza\s*pizza|popeyes|harvey|a&w|subway|kfc|hellofresh|goodfood|chefs\s*plate|meal\s*kit|fast\s*food|takeout|restaurant/.test(t))
+    return "food-delivery";
+  if (/grocery|groceries|supermarket|instacart|coffee|pantry|costco|no\s*frills|freshco|loblaws/.test(t))
+    return "groceries";
   if (/shoe|sneaker|hoodie|jacket|apparel|fashion|nike|adidas|lululemon/.test(t))
     return "fashion";
   return "household-home";
@@ -245,6 +247,7 @@ export function extractWithRegex(item: RawFeedItem): ExtractedOffer | null {
     min_spend: minSpend,
     is_sitewide: /sitewide|storewide|everything/i.test(combined),
     new_users_only: /new\s+(?:user|customer|member)|first\s+order/i.test(combined),
+    is_app_exclusive: /app[\s-]*only|in[\s-]*app|app[\s-]*exclusive|account[\s-]*targeted|select\s+accounts|uber\s*eats|doordash|skipthedishes/i.test(combined),
     end_date: endDate,
     terms: item.body.trim().slice(0, 320) || null,
     url: item.productUrlHint ?? item.sourceUrl ?? `https://${store.domain}`,

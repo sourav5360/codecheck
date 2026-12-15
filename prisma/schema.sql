@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS coupons (
   min_spend DOUBLE PRECISION,
   is_sitewide BOOLEAN NOT NULL DEFAULT FALSE,
   new_users_only BOOLEAN NOT NULL DEFAULT FALSE,
+  is_app_exclusive BOOLEAN NOT NULL DEFAULT FALSE,
   region TEXT NOT NULL DEFAULT 'Global', -- 'CA' | 'US' | 'Global'
   url TEXT,
   product_name TEXT,

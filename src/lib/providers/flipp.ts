@@ -144,7 +144,8 @@ function normalizeFlippItem(raw: RawFlippItem, idx: number): FlyerItemDTO | null
 
 function mapCategoryToFlippQuery(category?: string | null): string {
   const c = (category ?? "").toLowerCase();
-  if (c === "groceries-food" || c === "groceries") return "grocery";
+  if (c === "groceries" || c === "groceries-food") return "grocery";
+  if (c === "food-delivery") return "pizza";
   if (c === "electronics") return "electronics";
   if (c === "household-home" || c === "household") return "household";
   if (c === "health-beauty" || c === "pharmacy") return "pharmacy";

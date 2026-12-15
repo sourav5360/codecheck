@@ -220,13 +220,16 @@ export function formatRelativeTime(
 }
 
 export function getEligibilityPills(
-  coupon: Pick<CouponDTO, "isSitewide" | "minSpend" | "newUsersOnly">
+  coupon: Pick<CouponDTO, "isSitewide" | "minSpend" | "newUsersOnly" | "isAppExclusive">
 ): string[] {
   const pills: string[] = [];
-  if (coupon.isSitewide) {
+  if (coupon.isAppExclusive) {
+    pills.push("App-Exclusive / Account-Targeted");
+  }
+  if (coupon.isSitewide && pills.length < 2) {
     pills.push("Sitewide");
   }
-  if (coupon.minSpend && coupon.minSpend > 0) {
+  if (coupon.minSpend && coupon.minSpend > 0 && pills.length < 2) {
     pills.push(
       `Min. $${coupon.minSpend % 1 === 0 ? coupon.minSpend : coupon.minSpend.toFixed(0)}`
     );
@@ -249,8 +252,19 @@ export function slugifyCategory(input: string): string {
   if (lower.includes("electron") || lower.includes("tech")) return "electronics";
   if (lower.includes("home") || lower.includes("house") || lower.includes("furnit"))
     return "household-home";
-  if (lower.includes("grocer") || lower.includes("food") || lower.includes("meal"))
-    return "groceries-food";
+  if (
+    lower.includes("food-delivery") ||
+    lower.includes("delivery") ||
+    lower.includes("pizza") ||
+    lower.includes("fast food") ||
+    lower.includes("meal kit") ||
+    lower.includes("ubereats") ||
+    lower.includes("doordash") ||
+    lower.includes("skip")
+  )
+    return "food-delivery";
+  if (lower.includes("grocer") || lower.includes("supermarket") || lower.includes("pantry"))
+    return "groceries";
   if (lower.includes("fashion") || lower.includes("apparel") || lower.includes("cloth"))
     return "fashion";
   if (lower.includes("health") || lower.includes("beauty") || lower.includes("skin"))
@@ -293,6 +307,8 @@ export function formatSourceLabel(source: SourceName): string {
       return "DealNews";
     case "youtube":
       return "YouTube";
+    case "social":
+      return "Social Find · Unverified";
     case "manual":
       return "User Submitted";
     case "email":
@@ -306,11 +322,15 @@ export function formatSourceLabel(source: SourceName): string {
 export function buildFallbackSearchUrls(storeName: string): {
   redditUrl: string;
   rfdUrl: string;
+  xUrl: string;
+  tiktokUrl: string;
 } {
   const encoded = encodeURIComponent(storeName.trim());
   return {
     redditUrl: `https://www.google.com/search?q=site:reddit.com+%22${encoded}%22+(promo+OR+coupon+OR+discount)+code&tbs=qdr:m`,
     rfdUrl: `https://www.google.com/search?q=site:forums.redflagdeals.com+%22${encoded}%22+(promo+OR+coupon+OR+code)&tbs=qdr:m`,
+    xUrl: `https://www.google.com/search?q=site:x.com+%22${encoded}%22+%22promo+code%22&tbs=qdr:w`,
+    tiktokUrl: `https://www.google.com/search?q=site:tiktok.com+%22${encoded}%22+%22promo+code%22&tbs=qdr:m`,
   };
 }
 

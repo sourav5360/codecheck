@@ -9,6 +9,7 @@ export type SourceName =
   | "rfd"
   | "dealnews"
   | "youtube"
+  | "social"
   | "manual"
   | "email"
   | "seed";
@@ -63,6 +64,7 @@ export interface CouponDTO {
   minSpend: number | null;
   isSitewide: boolean;
   newUsersOnly: boolean;
+  isAppExclusive: boolean;
   region: Region;
   url: string | null;
   productName: string | null;
@@ -141,6 +143,7 @@ export interface ExtractedOffer {
   min_spend: number | null;
   is_sitewide?: boolean;
   new_users_only?: boolean;
+  is_app_exclusive?: boolean;
   end_date: string | null;
   terms: string | null;
   url?: string | null;
@@ -260,10 +263,21 @@ export interface SyncSummary {
 export const CATEGORIES_LIST: Array<{ name: string; slug: string }> = [
   { name: "Electronics", slug: "electronics" },
   { name: "Household & Home", slug: "household-home" },
-  { name: "Groceries & Food", slug: "groceries-food" },
+  { name: "Groceries", slug: "groceries" },
+  { name: "Food & Delivery", slug: "food-delivery" },
   { name: "Fashion", slug: "fashion" },
   { name: "Health & Beauty", slug: "health-beauty" },
   { name: "Travel", slug: "travel" },
   { name: "Automotive", slug: "automotive" },
   { name: "Software", slug: "software" },
+];
+
+export const FOOD_SUBCATEGORIES: Array<{
+  slug: "all" | "delivery-apps" | "pizza-fast-food" | "meal-kits";
+  label: string;
+}> = [
+  { slug: "all", label: "All Food" },
+  { slug: "delivery-apps", label: "Delivery Apps" },
+  { slug: "pizza-fast-food", label: "Pizza & Fast Food" },
+  { slug: "meal-kits", label: "Meal Kits" },
 ];

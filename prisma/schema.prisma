@@ -48,6 +48,7 @@ model Coupon {
   minSpend       Float?            @map("min_spend")
   isSitewide     Boolean           @default(false) @map("is_sitewide")
   newUsersOnly   Boolean           @default(false) @map("new_users_only")
+  isAppExclusive Boolean           @default(false) @map("is_app_exclusive")
   region         String            @default("Global") // "CA" | "US" | "Global"
   url            String?
   productName    String?           @map("product_name")

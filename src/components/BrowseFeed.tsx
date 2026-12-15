@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
 import {
   CATEGORIES_LIST,
+  FOOD_SUBCATEGORIES,
   type CouponDTO,
   type FlyerItemDTO,
   type SortOption,
@@ -14,6 +15,7 @@ import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
 import { FlyerItemCard } from "./FlyerItemCard";
 import { FallbackSearchCard } from "./FallbackSearchCard";
+import { SocialScanPanel } from "./SocialScanPanel";
 
 interface BrowseFeedProps {
   initialCoupons: CouponDTO[];
@@ -31,6 +33,9 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
   const [coupons, setCoupons] = useState<CouponDTO[]>(initialCoupons);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [foodSub, setFoodSub] = useState<
+    "all" | "delivery-apps" | "pizza-fast-food" | "meal-kits"
+  >("all");
   const [codesOnly, setCodesOnly] = useState<boolean>(true);
   const [showFlyers, setShowFlyers] = useState<boolean>(false);
   const [flyerItems, setFlyerItems] = useState<FlyerItemDTO[]>([]);
@@ -62,7 +67,24 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       .catch(() => undefined)
       .finally(() => setLoadingFlyers(false));
 
-    return () => controller.abort();
+    const displayedCoupons =
+    selectedCategory === "food-delivery" && foodSub !== "all"
+      ? coupons.filter((c) => {
+          const hay = `${c.store.name} ${c.store.domain} ${c.title}`.toLowerCase();
+          if (foodSub === "delivery-apps") {
+            return /uber\s*eats|doordash|skip|instacart/.test(hay);
+          }
+          if (foodSub === "pizza-fast-food") {
+            return /domino|pizza|popeyes|harvey|a&w|subway|kfc|burger|chicken/.test(hay);
+          }
+          if (foodSub === "meal-kits") {
+            return /hellofresh|goodfood|chefs\s*plate|meal\s*kit/.test(hay);
+          }
+          return true;
+        })
+      : coupons;
+
+  return () => controller.abort();
   }, [showFlyers, postalCode, selectedCategory, searchQuery]);
 
   const fetchFeed = useCallback(
@@ -129,11 +151,45 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
       fetchFeed(controller.signal);
     }, searchQuery ? 180 : 0);
 
-    return () => {
+    const displayedCoupons =
+    selectedCategory === "food-delivery" && foodSub !== "all"
+      ? coupons.filter((c) => {
+          const hay = `${c.store.name} ${c.store.domain} ${c.title}`.toLowerCase();
+          if (foodSub === "delivery-apps") {
+            return /uber\s*eats|doordash|skip|instacart/.test(hay);
+          }
+          if (foodSub === "pizza-fast-food") {
+            return /domino|pizza|popeyes|harvey|a&w|subway|kfc|burger|chicken/.test(hay);
+          }
+          if (foodSub === "meal-kits") {
+            return /hellofresh|goodfood|chefs\s*plate|meal\s*kit/.test(hay);
+          }
+          return true;
+        })
+      : coupons;
+
+  return () => {
       clearTimeout(timer);
       controller.abort();
     };
   }, [fetchFeed, region, searchQuery, selectedCategory, codesOnly, sort, expiring48h]);
+
+  const displayedCoupons =
+    selectedCategory === "food-delivery" && foodSub !== "all"
+      ? coupons.filter((c) => {
+          const hay = `${c.store.name} ${c.store.domain} ${c.title}`.toLowerCase();
+          if (foodSub === "delivery-apps") {
+            return /uber\s*eats|doordash|skip|instacart/.test(hay);
+          }
+          if (foodSub === "pizza-fast-food") {
+            return /domino|pizza|popeyes|harvey|a&w|subway|kfc|burger|chicken/.test(hay);
+          }
+          if (foodSub === "meal-kits") {
+            return /hellofresh|goodfood|chefs\s*plate|meal\s*kit/.test(hay);
+          }
+          return true;
+        })
+      : coupons;
 
   return (
     <>
@@ -172,7 +228,10 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
               type="button"
               role="tab"
               aria-selected={selectedCategory === cat.slug}
-              onClick={() => setSelectedCategory(cat.slug)}
+              onClick={() => {
+                setSelectedCategory(cat.slug);
+                if (cat.slug !== "food-delivery") setFoodSub("all");
+              }}
               className={cn(
                 "shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
                 selectedCategory === cat.slug
@@ -184,6 +243,27 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
             </button>
           ))}
         </div>
+
+        {/* Dedicated Food & Delivery Sub-Pills */}
+        {selectedCategory === "food-delivery" && !showFlyers && (
+          <div className="no-scrollbar -mx-3.5 mb-2 flex items-center gap-1.5 overflow-x-auto px-3.5">
+            {FOOD_SUBCATEGORIES.map((sub) => (
+              <button
+                key={sub.slug}
+                type="button"
+                onClick={() => setFoodSub(sub.slug)}
+                className={cn(
+                  "shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                  foodSub === sub.slug
+                    ? "bg-emerald-600 text-white"
+                    : "border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                )}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Compact Filter Bar */}
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pb-3">
@@ -263,7 +343,7 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
                 : `${flyerItems.length} flyer deals · ${postalCode}`
               : loading
                 ? "Updating…"
-                : `${coupons.length} verified`}
+                : `${displayedCoupons.length} verified`}
           </span>
         </div>
 
@@ -280,19 +360,33 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
               ))}
             </section>
           )
-        ) : coupons.length === 0 ? (
+        ) : displayedCoupons.length === 0 ? (
           <FallbackSearchCard
             query={searchQuery.trim() || (selectedCategory !== "all" ? selectedCategory : "online stores")}
             onReset={() => {
               setSearchQuery("");
               setSelectedCategory("all");
+              setFoodSub("all");
               setExpiring48h(false);
               setCodesOnly(true);
             }}
           />
         ) : (
           <section aria-label="Active coupon codes" className="space-y-3">
-            {coupons.map((coupon) => (
+            {selectedCategory === "food-delivery" && (
+              <SocialScanPanel
+                storeName={
+                  foodSub === "delivery-apps"
+                    ? "Uber Eats DoorDash"
+                    : foodSub === "pizza-fast-food"
+                      ? "Dominos Popeyes"
+                      : foodSub === "meal-kits"
+                        ? "HelloFresh"
+                        : "Uber Eats"
+                }
+              />
+            )}
+            {displayedCoupons.map((coupon) => (
               <CouponCard key={coupon.id} coupon={coupon} />
             ))}
           </section>
