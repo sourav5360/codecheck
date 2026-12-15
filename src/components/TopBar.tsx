@@ -1,0 +1,140 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Check, Moon, Search, Sun, X } from "lucide-react";
+import { useApp } from "./AppProviders";
+import type { Region } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const REGIONS: Region[] = ["CA", "US", "Global"];
+
+const DESKTOP_LINKS = [
+  { href: "/", label: "Browse" },
+  { href: "/stores", label: "Stores" },
+  { href: "/saved", label: "Saved" },
+  { href: "/submit", label: "Submit" },
+];
+
+interface TopBarProps {
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  showSearch?: boolean;
+}
+
+export function TopBar({
+  searchQuery = "",
+  onSearchChange,
+  searchPlaceholder = "Search store, category, or code...",
+  showSearch = false,
+}: TopBarProps) {
+  const pathname = usePathname();
+  const { region, setRegion, theme, toggleTheme } = useApp();
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/95 pt-safe">
+      <div className="mx-auto max-w-3xl px-3.5 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-5">
+            <Link href="/" className="flex items-center gap-2 focus:outline-none">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs">
+                <Check className="h-4 w-4" strokeWidth={3} />
+              </span>
+              <span className="text-[15px] font-bold tracking-tight text-zinc-950 dark:text-zinc-50">
+                CodeCheck
+              </span>
+            </Link>
+
+            <nav aria-label="Desktop navigation" className="hidden items-center gap-1 md:flex">
+              {DESKTOP_LINKS.map((link) => {
+                const active =
+                  link.href === "/"
+                    ? pathname === "/"
+                    : pathname === link.href || pathname.startsWith(`${link.href}/`);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      active
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100"
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {/* Region Toggle */}
+            <div
+              role="group"
+              aria-label="Region filter"
+              className="inline-flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-900"
+            >
+              {REGIONS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRegion(r)}
+                  className={cn(
+                    "rounded-md px-2 py-1 text-[11px] font-semibold transition-all",
+                    region === r
+                      ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  )}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Sticky Search Bar */}
+        {showSearch && onSearchChange && (
+          <div className="relative mt-2.5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder={searchPlaceholder}
+              aria-label="Search coupons"
+              className="h-10 w-full rounded-xl border border-zinc-200 bg-zinc-50 pl-9 pr-9 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-emerald-500 dark:focus:bg-zinc-950"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => onSearchChange("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

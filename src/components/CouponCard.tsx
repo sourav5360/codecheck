@@ -1,0 +1,351 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Bookmark,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  ExternalLink,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
+import type { CouponDTO, FailureReason } from "@/lib/types";
+import {
+  cn,
+  formatDiscountBadge,
+  formatRelativeTime,
+  getEligibilityPills,
+  getExpiryDisplay,
+} from "@/lib/utils";
+import { useApp } from "./AppProviders";
+
+interface CouponCardProps {
+  coupon: CouponDTO;
+  hideStoreLink?: boolean;
+  muted?: boolean;
+}
+
+const FAILURE_REASONS: Array<{ value: FailureReason; label: string }> = [
+  { value: "expired", label: "Expired" },
+  { value: "min_spend", label: "Min. spend" },
+  { value: "invalid", label: "Invalid" },
+];
+
+export function CouponCard({
+  coupon,
+  hideStoreLink = false,
+  muted = false,
+}: CouponCardProps) {
+  const {
+    isCouponSaved,
+    toggleSavedCoupon,
+    registerCopy,
+    submitVerification,
+  } = useApp();
+
+  const [copied, setCopied] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
+  const [inlinePrompt, setInlinePrompt] = useState<"hidden" | "ask" | "reason" | "done">("hidden");
+  const [voting, setVoting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const saved = isCouponSaved(coupon.id);
+  const badge = formatDiscountBadge(coupon.discountType, coupon.discountValue);
+  const eligibility = getEligibilityPills(coupon);
+  const expiry = getExpiryDisplay(coupon.endDate, coupon.isOngoing, nowMs);
+  const lastVerifiedLabel = formatRelativeTime(coupon.lastVerifiedAt, nowMs);
+
+  // Live countdown ticker for <48h urgent codes
+  useEffect(() => {
+    if (expiry.state !== "urgent") return;
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [expiry.state]);
+
+  const handleCopy = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(coupon.code);
+      } else {
+        const el = document.createElement("textarea");
+        el.value = coupon.code;
+        el.style.position = "fixed";
+        el.style.opacity = "0";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+      }
+    } catch {
+      // Clipboard fallback ignored if blocked
+    }
+
+    setCopied(true);
+    registerCopy({
+      id: coupon.id,
+      code: coupon.code,
+      storeName: coupon.store.name,
+    });
+    setInlinePrompt("ask");
+
+    setTimeout(() => setCopied(false), 2600);
+  };
+
+  const handleVote = async (worked: boolean, reason: FailureReason | null = null) => {
+    setVoting(true);
+    await submitVerification(coupon.id, worked, reason);
+    setVoting(false);
+    setInlinePrompt("done");
+    setTimeout(() => setInlinePrompt("hidden"), 1800);
+  };
+
+  const targetUrl = coupon.url || coupon.store.storeUrl;
+
+  return (
+    <article
+      className={cn(
+        "rounded-2xl border bg-white p-3.5 transition-colors dark:bg-zinc-900/90",
+        muted
+          ? "border-zinc-200/70 opacity-80 dark:border-zinc-800/70"
+          : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
+      )}
+    >
+      {/* Row 1 & 2: Discount Badge + Store & 1-Line Short Title */}
+      <div className="flex items-start gap-3">
+        <div
+          className={cn(
+            "shrink-0 rounded-xl px-2.5 py-1.5 text-center text-xs font-extrabold tracking-tight",
+            muted
+              ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+              : coupon.discountType === "free_shipping"
+                ? "bg-sky-600 text-white dark:bg-sky-500/20 dark:text-sky-300"
+                : "bg-zinc-950 text-white dark:bg-emerald-500/20 dark:text-emerald-300"
+          )}
+        >
+          {badge}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          {/* Data Point 2: Store + Short Title (1 line max) */}
+          <p className="truncate text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+            {hideStoreLink ? (
+              <span>{coupon.store.name}</span>
+            ) : (
+              <Link
+                href={`/stores/${encodeURIComponent(coupon.store.domain)}`}
+                className="hover:text-emerald-600 hover:underline dark:hover:text-emerald-400"
+              >
+                {coupon.store.name}
+              </Link>
+            )}
+            <span className="mx-1.5 text-zinc-300 dark:text-zinc-700">·</span>
+            <span className="font-normal text-zinc-700 dark:text-zinc-300">
+              {coupon.title}
+            </span>
+          </p>
+
+          {/* Data Point 3: Eligibility Pills (Max 2 compact tags) */}
+          {eligibility.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {eligibility.map((pill) => (
+                <span
+                  key={pill}
+                  className="inline-flex items-center rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                >
+                  {pill}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Data Point 4: Trust & 3-State Expiry Line */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+        <div className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+          <ShieldCheck
+            className={cn(
+              "h-3.5 w-3.5 shrink-0",
+              coupon.successRate >= 80
+                ? "text-emerald-600 dark:text-emerald-400"
+                : coupon.successRate >= 55
+                  ? "text-amber-500"
+                  : "text-zinc-400"
+            )}
+          />
+          <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+            {coupon.successRate}% worked
+          </span>
+          <span className="text-zinc-400 dark:text-zinc-600">·</span>
+          <span>{lastVerifiedLabel}</span>
+        </div>
+
+        <div
+          className={cn(
+            "inline-flex items-center gap-1 font-medium",
+            expiry.state === "urgent"
+              ? "text-amber-600 dark:text-amber-400"
+              : expiry.state === "expired"
+                ? "text-red-600 dark:text-red-400"
+                : "text-zinc-500 dark:text-zinc-400"
+          )}
+        >
+          <Clock className="h-3 w-3 shrink-0" />
+          <span>{expiry.label}</span>
+        </div>
+      </div>
+
+      {/* Data Point 5: Action Row */}
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={cn(
+            "flex h-11 flex-1 items-center justify-between gap-2 rounded-xl px-3.5 text-sm font-semibold transition-all active:scale-[0.99]",
+            copied
+              ? "bg-emerald-600 text-white"
+              : "bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          )}
+        >
+          <span className="truncate font-mono text-[13px] tracking-wide">
+            {coupon.code}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-black/15 px-2.5 py-1 text-xs font-semibold">
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                Copied ✓
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                Copy Code
+              </>
+            )}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleSavedCoupon(coupon.id)}
+          aria-label={saved ? "Remove bookmark" : "Save coupon"}
+          className={cn(
+            "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95",
+            saved
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-400"
+              : "border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800"
+          )}
+        >
+          <Bookmark className="h-4 w-4" fill={saved ? "currentColor" : "none"} />
+        </button>
+
+        {targetUrl && (
+          <a
+            href={targetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open ${coupon.store.name}`}
+            title={`Open ${coupon.store.name}`}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 active:scale-95 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <ExternalLink className="h-4 w-4" />
+          </a>
+        )}
+      </div>
+
+      {/* Inline Feedback Bar (appears cleanly after tapping Copy Code) */}
+      {inlinePrompt !== "hidden" && (
+        <div className="mt-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950/70">
+          {inlinePrompt === "done" ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <Check className="h-3.5 w-3.5" />
+              Thanks for verifying!
+            </p>
+          ) : inlinePrompt === "ask" ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Did <span className="font-mono font-semibold">{coupon.code}</span> work?
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={voting}
+                  onClick={() => handleVote(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <ThumbsUp className="h-3 w-3" />
+                  Yes
+                </button>
+                <button
+                  type="button"
+                  disabled={voting}
+                  onClick={() => setInlinePrompt("reason")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <ThumbsDown className="h-3 w-3" />
+                  No
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                Reason (optional):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FAILURE_REASONS.map((r) => (
+                  <button
+                    key={r.value}
+                    type="button"
+                    disabled={voting}
+                    onClick={() => handleVote(false, r.value)}
+                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:border-red-300 hover:text-red-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  >
+                    {r.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={voting}
+                  onClick={() => handleVote(false, null)}
+                  className="px-1.5 py-1 text-[11px] text-zinc-500 hover:text-zinc-800 dark:text-zinc-400"
+                >
+                  Skip
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Hidden Details: Collapsible Terms Toggle */}
+      {coupon.terms && (
+        <div className="mt-2 border-t border-zinc-100 pt-2 dark:border-zinc-800/80">
+          <button
+            type="button"
+            onClick={() => setShowTerms((v) => !v)}
+            aria-expanded={showTerms}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+          >
+            <span>Terms</span>
+            {showTerms ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
+          </button>
+          {showTerms && (
+            <p className="mt-1.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              {coupon.terms}
+            </p>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
