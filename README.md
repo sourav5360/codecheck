@@ -48,7 +48,17 @@ Fast, minimalist, mobile-first Progressive Web App (PWA) designed to run for **$
    - **Optional Web Push:** `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 3. Deploy! `vercel.json` automatically enables the daily `0 12 * * *` sync cron.
 
-### 3. Local Development
+### 3. Automated Background Deal Sync (GitHub Actions — $0/mo)
+CodeCheck includes a zero-dependency Node 20 pipeline ([`scripts/auto-sync.mjs`](scripts/auto-sync.mjs)) and workflow ([`.github/workflows/sync-deals.yml`](.github/workflows/sync-deals.yml)) that runs every 6 hours to sync Shopify brand markdowns, Amazon.ca price drops, RedFlagDeals, Slickdeals, SmartCanucks, and an optional Apify dataset directly into Supabase:
+
+1. **Apply the migration:** Run [`supabase/migrations/20261215_add_is_shopify_and_prices.sql`](supabase/migrations/20261215_add_is_shopify_and_prices.sql) in the Supabase SQL Editor (adds `stores.is_shopify`, `coupons.sale_price`, `coupons.original_price`, and verifies the `(store_id, normalized_code)` unique index).
+2. **Add GitHub Secrets:** In your GitHub repo go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+   - `SUPABASE_URL` (e.g., `https://<project-ref>.supabase.co`)
+   - `SUPABASE_SERVICE_ROLE_KEY` *(server/Actions only — never expose to the client)*
+   - *(Optional)* `APIFY_TOKEN` and `APIFY_ACTOR_ID`
+3. **Trigger manually:** Open the **Actions** tab → select **CodeCheck Auto-Sync** → click **Run workflow** to verify the first sync immediately (or test locally with `bun run sync:auto -- --dry-run`).
+
+### 4. Local Development
 ```bash
 bun install
 cp .env.example .env

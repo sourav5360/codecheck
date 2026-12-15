@@ -1,0 +1,29 @@
+name: CodeCheck Auto-Sync
+
+on:
+  schedule:
+    # Runs every 6 hours ($0/mo on GitHub Actions)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync-deals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run zero-dependency deal auto-sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_ACTOR_ID: ${{ secrets.APIFY_ACTOR_ID }}
+        run: node scripts/auto-sync.mjs

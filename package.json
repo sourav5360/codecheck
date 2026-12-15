@@ -13,7 +13,8 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "sync:auto": "node scripts/auto-sync.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

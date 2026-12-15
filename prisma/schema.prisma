@@ -19,6 +19,7 @@ model Store {
   cashbackPortalsJson String?   @map("cashback_portals_json") // JSON array of strings
   stackingNote        String?   @map("stacking_note")
   discountTip         String?     @map("discount_tip")
+  isShopify           Boolean     @default(false) @map("is_shopify")
   lastExternalFetchAt DateTime?   @map("last_external_fetch_at")
   coupons             Coupon[]
   perks               StorePerk[]
@@ -76,6 +77,8 @@ model Coupon {
   productName    String?           @map("product_name")
   productUrl     String?           @map("product_url")
   productImageUrl String?          @map("product_image_url")
+  salePrice      Float?            @map("sale_price")
+  originalPrice  Float?            @map("original_price")
   sourceName     String            @default("manual") @map("source_name") // "discountdb" | "rfd" | "dealnews" | "youtube" | "manual" | "email" | "seed"
   sourceUrl      String?           @map("source_url")
   startDate      DateTime?         @map("start_date")

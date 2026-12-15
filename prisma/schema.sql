@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS stores (
   cashback_portals_json TEXT,
   stacking_note TEXT,
   discount_tip TEXT,
+  is_shopify BOOLEAN NOT NULL DEFAULT FALSE,
   last_external_fetch_at TIMESTAMPTZ
 );
 
@@ -61,6 +62,8 @@ CREATE TABLE IF NOT EXISTS coupons (
   product_name TEXT,
   product_url TEXT,
   product_image_url TEXT,
+  sale_price DOUBLE PRECISION,
+  original_price DOUBLE PRECISION,
   source_name TEXT NOT NULL DEFAULT 'manual', -- 'discountdb' | 'rfd' | 'dealnews' | 'youtube' | 'manual' | 'email' | 'seed'
   source_url TEXT,
   start_date TIMESTAMPTZ,
