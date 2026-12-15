@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, PlusCircle, Store, Tag } from "lucide-react";
+import { Bookmark, PlusCircle, Scale, Store, Tag } from "lucide-react";
 import { useApp } from "./AppProviders";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/", label: "Browse", icon: Tag },
+  { href: "/compare", label: "Compare", icon: Scale },
   { href: "/stores", label: "Stores", icon: Store },
   { href: "/saved", label: "Saved", icon: Bookmark },
   { href: "/submit", label: "Submit", icon: PlusCircle },
@@ -23,7 +24,7 @@ export function BottomNav() {
       aria-label="Primary navigation"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/95 pb-safe md:hidden"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4">
+      <div className="mx-auto grid max-w-lg grid-cols-5">
         {TABS.map(({ href, label, icon: Icon }) => {
           const isActive =
             href === "/"

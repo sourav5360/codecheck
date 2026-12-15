@@ -171,6 +171,43 @@ export interface WatchlistDTO {
   createdAt: string;
 }
 
+export interface ProductComparisonItem {
+  id: string;
+  title: string;
+  merchantName: string;
+  merchantDomain: string;
+  price: number;
+  originalPrice: number | null;
+  currency: string;
+  productUrl: string;
+  thumbnailUrl: string | null;
+  rating: number | null;
+  reviewsCount: number | null;
+  onSale: boolean;
+  bestCoupon: {
+    id: string;
+    code: string;
+    title: string;
+    discountLabel: string;
+    savings: number;
+    terms: string | null;
+    minSpend: number | null;
+    maxDiscount: number | null;
+    successRate: number;
+  } | null;
+  estimatedNetPrice: number;
+}
+
+export interface ProductSearchResponse {
+  query: string;
+  region: Region;
+  onSale: boolean;
+  provider: "serpapi" | "serper" | "demo";
+  cached: boolean;
+  cacheExpiresAt: string;
+  results: ProductComparisonItem[];
+}
+
 export interface SyncSummary {
   triggerType: "cron" | "manual";
   itemsFetched: number;

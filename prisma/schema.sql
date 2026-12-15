@@ -114,3 +114,15 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_notify ON push_subscriptions(notify_at, sent_at);
 CREATE INDEX IF NOT EXISTS idx_push_subscriptions_watchlist ON push_subscriptions(is_watchlist_subscriber);
+
+CREATE TABLE IF NOT EXISTS product_search_cache (
+  id TEXT PRIMARY KEY,
+  query_key TEXT NOT NULL UNIQUE,
+  region TEXT NOT NULL DEFAULT 'CA',
+  provider TEXT NOT NULL DEFAULT 'serpapi',
+  results_json TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_search_cache_expires ON product_search_cache(expires_at);

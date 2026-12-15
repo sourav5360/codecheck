@@ -13,6 +13,7 @@ const REGIONS: Region[] = ["CA", "US", "Global"];
 
 const DESKTOP_LINKS = [
   { href: "/", label: "Browse" },
+  { href: "/compare", label: "Compare" },
   { href: "/stores", label: "Stores" },
   { href: "/saved", label: "Saved" },
   { href: "/submit", label: "Submit" },

@@ -1,6 +1,6 @@
-const SHELL_CACHE = "codecheck-shell-v2";
-const DATA_CACHE = "codecheck-data-v2";
-const SHELL_URLS = ["/", "/stores", "/saved", "/submit"];
+const SHELL_CACHE = "codecheck-shell-v3";
+const DATA_CACHE = "codecheck-data-v3";
+const SHELL_URLS = ["/", "/compare", "/stores", "/saved", "/submit"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

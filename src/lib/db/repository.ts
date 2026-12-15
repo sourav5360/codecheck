@@ -53,6 +53,10 @@ interface MemoryState {
     createdAt: string;
   }>;
   watchlists: WatchlistDTO[];
+  productSearchCache: Map<
+    string,
+    { provider: string; resultsJson: string; expiresAt: number }
+  >;
   pushSubscriptions: Array<{
     id: string;
     endpoint: string;
@@ -207,6 +211,7 @@ function getMemoryState(): MemoryState {
     ],
     verificationLogs: [],
     watchlists: [],
+    productSearchCache: new Map(),
     pushSubscriptions: [],
   };
 
@@ -1532,4 +1537,84 @@ export async function savePushSubscription(input: {
     isWatchlistSubscriber: Boolean(input.isWatchlistSubscriber),
   });
   return { id, notifyAt: input.notifyAt ?? null };
+}
+
+export async function getCachedProductSearch(queryKey: string): Promise<{
+  provider: "serpapi" | "serper" | "demo";
+  resultsJson: string;
+  expiresAt: string;
+} | null> {
+  const now = new Date();
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      const row = await prisma.productSearchCache.findUnique({
+        where: { queryKey },
+      });
+      if (row && row.expiresAt.getTime() > now.getTime()) {
+        return {
+          provider: row.provider as "serpapi" | "serper" | "demo",
+          resultsJson: row.resultsJson,
+          expiresAt: row.expiresAt.toISOString(),
+        };
+      }
+      return null;
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const entry = mem.productSearchCache.get(queryKey);
+  if (entry && entry.expiresAt > now.getTime()) {
+    return {
+      provider: entry.provider as "serpapi" | "serper" | "demo",
+      resultsJson: entry.resultsJson,
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+    };
+  }
+  return null;
+}
+
+export async function setCachedProductSearch(input: {
+  queryKey: string;
+  region: Region;
+  provider: "serpapi" | "serper" | "demo";
+  resultsJson: string;
+}): Promise<string> {
+  const expiresAt = new Date(Date.now() + SIX_HOURS_MS);
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      await prisma.productSearchCache.upsert({
+        where: { queryKey: input.queryKey },
+        update: {
+          region: input.region,
+          provider: input.provider,
+          resultsJson: input.resultsJson,
+          expiresAt,
+        },
+        create: {
+          queryKey: input.queryKey,
+          region: input.region,
+          provider: input.provider,
+          resultsJson: input.resultsJson,
+          expiresAt,
+        },
+      });
+      return expiresAt.toISOString();
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  mem.productSearchCache.set(input.queryKey, {
+    provider: input.provider,
+    resultsJson: input.resultsJson,
+    expiresAt: expiresAt.getTime(),
+  });
+  return expiresAt.toISOString();
 }

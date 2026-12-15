@@ -140,3 +140,16 @@ model PushSubscription {
   @@index([isWatchlistSubscriber])
   @@map("push_subscriptions")
 }
+
+model ProductSearchCache {
+  id          String   @id @default(cuid())
+  queryKey    String   @unique @map("query_key")
+  region      String   @default("CA")
+  provider    String   @default("serpapi")
+  resultsJson String   @map("results_json")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("product_search_cache")
+}
