@@ -153,3 +153,16 @@ model ProductSearchCache {
   @@index([expiresAt])
   @@map("product_search_cache")
 }
+
+model FlyerCache {
+  id          String   @id @default(cuid())
+  postalCode  String   @map("postal_code")
+  cacheKey    String   @map("cache_key")
+  resultsJson String   @map("results_json")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([postalCode, cacheKey], name: "flyer_cache_postal_key")
+  @@index([expiresAt])
+  @@map("flyer_cache")
+}

@@ -208,6 +208,39 @@ export interface ProductSearchResponse {
   results: ProductComparisonItem[];
 }
 
+export interface FlyerItemDTO {
+  id: string;
+  name: string;
+  merchant: string;
+  merchantLogoUrl: string | null;
+  currentPrice: number | null;
+  originalPrice: number | null;
+  prePriceText: string | null;
+  saleStory: string | null;
+  imageUrl: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+  category: string | null;
+}
+
+export interface FlyerSummaryDTO {
+  id: string;
+  merchant: string;
+  title: string;
+  category: string | null;
+  thumbnailUrl: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
+export interface FlyerResponse {
+  postalCode: string;
+  locale: "en-ca" | "en-us";
+  cached: boolean;
+  flyers?: FlyerSummaryDTO[];
+  items: FlyerItemDTO[];
+}
+
 export interface SyncSummary {
   triggerType: "cron" | "manual";
   itemsFetched: number;

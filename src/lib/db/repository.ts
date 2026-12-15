@@ -57,6 +57,7 @@ interface MemoryState {
     string,
     { provider: string; resultsJson: string; expiresAt: number }
   >;
+  flyerCache: Map<string, { resultsJson: string; expiresAt: number }>;
   pushSubscriptions: Array<{
     id: string;
     endpoint: string;
@@ -212,6 +213,7 @@ function getMemoryState(): MemoryState {
     verificationLogs: [],
     watchlists: [],
     productSearchCache: new Map(),
+    flyerCache: new Map(),
     pushSubscriptions: [],
   };
 
@@ -1617,4 +1619,77 @@ export async function setCachedProductSearch(input: {
     expiresAt: expiresAt.getTime(),
   });
   return expiresAt.toISOString();
+}
+
+export async function getCachedFlyer(
+  postalCode: string,
+  cacheKey: string
+): Promise<string | null> {
+  const now = new Date();
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      const row = await prisma.flyerCache.findUnique({
+        where: {
+          flyer_cache_postal_key: { postalCode, cacheKey },
+        },
+      });
+      if (row && row.expiresAt.getTime() > now.getTime()) {
+        return row.resultsJson;
+      }
+      return null;
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  const entry = mem.flyerCache.get(`${postalCode}:${cacheKey}`);
+  if (entry && entry.expiresAt > now.getTime()) {
+    return entry.resultsJson;
+  }
+  return null;
+}
+
+export async function setCachedFlyer(input: {
+  postalCode: string;
+  cacheKey: string;
+  resultsJson: string;
+  ttlHours: number;
+}): Promise<void> {
+  const expiresAt = new Date(Date.now() + input.ttlHours * 60 * 60 * 1000);
+  const prisma = getPrismaClient();
+
+  if (prisma) {
+    try {
+      await prisma.flyerCache.upsert({
+        where: {
+          flyer_cache_postal_key: {
+            postalCode: input.postalCode,
+            cacheKey: input.cacheKey,
+          },
+        },
+        update: {
+          resultsJson: input.resultsJson,
+          expiresAt,
+        },
+        create: {
+          postalCode: input.postalCode,
+          cacheKey: input.cacheKey,
+          resultsJson: input.resultsJson,
+          expiresAt,
+        },
+      });
+      return;
+    } catch {
+      // Fall back to memory
+    }
+  }
+
+  const mem = getMemoryState();
+  mem.flyerCache.set(`${input.postalCode}:${input.cacheKey}`, {
+    resultsJson: input.resultsJson,
+    expiresAt: expiresAt.getTime(),
+  });
 }

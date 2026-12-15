@@ -126,3 +126,15 @@ CREATE TABLE IF NOT EXISTS product_search_cache (
 );
 
 CREATE INDEX IF NOT EXISTS idx_product_search_cache_expires ON product_search_cache(expires_at);
+
+CREATE TABLE IF NOT EXISTS flyer_cache (
+  id TEXT PRIMARY KEY,
+  postal_code TEXT NOT NULL,
+  cache_key TEXT NOT NULL,
+  results_json TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT flyer_cache_postal_key UNIQUE (postal_code, cache_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_flyer_cache_expires ON flyer_cache(expires_at);

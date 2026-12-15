@@ -10,21 +10,28 @@ import {
   ExternalLink,
   Info,
   LineChart,
+  Newspaper,
   Scale,
   Search,
   Sparkles,
   Tag,
 } from "lucide-react";
-import type { ProductComparisonItem, ProductSearchResponse } from "@/lib/types";
+import type {
+  FlyerResponse,
+  ProductComparisonItem,
+  ProductSearchResponse,
+} from "@/lib/types";
 import { cn, getPriceHistoryLinks } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
+import { FlyerItemCard } from "./FlyerItemCard";
 
 const QUICK_SEARCHES = [
+  "chicken",
+  "detergent",
+  "air fryer",
   "Sony WH-1000XM5",
-  "Anker 65W GaN Charger",
-  "Ninja Air Fryer",
-  "Nike Pegasus 41",
+  "iPhone",
 ];
 
 function CompareResultCard({ item }: { item: ProductComparisonItem }) {
@@ -270,17 +277,43 @@ function CompareResultCard({ item }: { item: ProductComparisonItem }) {
 }
 
 export function CompareView() {
-  const { region } = useApp();
+  const { region, postalCode } = useApp();
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"flyers" | "online">("flyers");
   const [onSaleOnly, setOnSaleOnly] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<ProductSearchResponse | null>(null);
 
-  const runSearch = async (searchText: string, saleFlag: boolean) => {
+  const [loadingFlyers, setLoadingFlyers] = useState(false);
+  const [flyerData, setFlyerData] = useState<FlyerResponse | null>(null);
+
+  const [loadingOnline, setLoadingOnline] = useState(false);
+  const [onlineData, setOnlineData] = useState<ProductSearchResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const runFlyerSearch = async (searchText: string) => {
     const clean = searchText.trim();
     if (clean.length < 2) return;
-    setLoading(true);
+    setLoadingFlyers(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ q: clean, postalCode });
+      const res = await fetch(`/api/flyers/search?${params.toString()}`);
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Local flyer search failed");
+        return;
+      }
+      setFlyerData(json as FlyerResponse);
+    } catch {
+      setError("Network error while searching local flyers.");
+    } finally {
+      setLoadingFlyers(false);
+    }
+  };
+
+  const runOnlineSearch = async (searchText: string, saleFlag: boolean) => {
+    const clean = searchText.trim();
+    if (clean.length < 2) return;
+    setLoadingOnline(true);
     setError(null);
     try {
       const params = new URLSearchParams({
@@ -291,29 +324,47 @@ export function CompareView() {
       const res = await fetch(`/api/products/search?${params.toString()}`);
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error ?? "Search failed");
+        setError(json.error ?? "Online search failed");
         return;
       }
-      setData(json as ProductSearchResponse);
+      setOnlineData(json as ProductSearchResponse);
     } catch {
-      setError("Network error while searching prices.");
+      setError("Network error while searching online prices.");
     } finally {
-      setLoading(false);
+      setLoadingOnline(false);
     }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    runSearch(query, onSaleOnly);
+    if (mode === "flyers") {
+      // Runs Local Flyers by default so SerpApi/Serper credits are never spent unnecessarily
+      setOnlineData(null);
+      runFlyerSearch(query);
+    } else {
+      runOnlineSearch(query, onSaleOnly);
+    }
+  };
+
+  const handleSwitchMode = (nextMode: "flyers" | "online") => {
+    setMode(nextMode);
+    if (query.trim().length < 2) return;
+    if (nextMode === "flyers" && !flyerData) {
+      runFlyerSearch(query);
+    } else if (nextMode === "online" && !onlineData) {
+      runOnlineSearch(query, onSaleOnly);
+    }
   };
 
   const handleToggleSale = () => {
     const next = !onSaleOnly;
     setOnSaleOnly(next);
-    if (query.trim().length >= 2) {
-      runSearch(query, next);
+    if (mode === "online" && query.trim().length >= 2) {
+      runOnlineSearch(query, next);
     }
   };
+
+  const isLoading = mode === "flyers" ? loadingFlyers : loadingOnline;
 
   return (
     <>
@@ -323,14 +374,14 @@ export function CompareView() {
         <div className="mb-3">
           <h1 className="flex items-center gap-2 text-base font-bold text-zinc-950 dark:text-zinc-50">
             <Scale className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Compare Live Product Prices + Codes
+            Unified Price Compare
           </h1>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Finds live store prices ({region}) and automatically applies our best verified coupon code.
+            Searches free local weekly flyers ({postalCode}) first; check online stores + promo codes on demand.
           </p>
         </div>
 
-        {/* Search Form + On Sale Only Toggle */}
+        {/* Search Form */}
         <form onSubmit={handleSubmit} className="space-y-2.5">
           <div className="flex gap-2">
             <div className="relative flex-1">
@@ -339,63 +390,88 @@ export function CompareView() {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search any product (e.g. Sony WH-1000XM5, iPhone 16)..."
+                placeholder="Search any item (e.g. chicken, detergent, air fryer, iPhone)..."
                 className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50"
               />
             </div>
             <button
               type="submit"
-              disabled={loading || query.trim().length < 2}
+              disabled={isLoading || query.trim().length < 2}
               className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
             >
-              {loading ? "Searching…" : "Compare"}
+              {isLoading ? "Searching…" : "Search"}
             </button>
           </div>
 
+          {/* Segmented Mode Pills: Local Flyers | Online + Codes */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              aria-pressed={onSaleOnly}
-              onClick={handleToggleSale}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                onSaleOnly
-                  ? "border-amber-500/50 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300"
-                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-              )}
+            <div
+              role="tablist"
+              aria-label="Compare mode"
+              className="inline-flex rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-900"
             >
-              <Tag className="h-3.5 w-3.5" />
-              On Sale Only
-            </button>
-
-            {data && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                {data.cached ? (
-                  <>
-                    <Database className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                    Cached 6h · 0 API credits
-                  </>
-                ) : data.provider === "demo" ? (
-                  <>
-                    <Sparkles className="h-3 w-3 text-amber-500" />
-                    Demo results (add SERPAPI_KEY for live Google Shopping)
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                    Live via {data.provider === "serpapi" ? "SerpApi" : "Serper"} · Cached 6h
-                  </>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "flyers"}
+                onClick={() => handleSwitchMode("flyers")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                  mode === "flyers"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                 )}
-              </span>
+              >
+                <Newspaper className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Local Flyers
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "online"}
+                onClick={() => handleSwitchMode("online")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                  mode === "online"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                )}
+              >
+                <Scale className="h-3.5 w-3.5" />
+                Online + Codes
+              </button>
+            </div>
+
+            {mode === "online" ? (
+              <button
+                type="button"
+                aria-pressed={onSaleOnly}
+                onClick={handleToggleSale}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                  onSaleOnly
+                    ? "border-amber-500/50 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                )}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                On Sale Only
+              </button>
+            ) : (
+              flyerData && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  {flyerData.cached ? "Cached 6h · " : ""}Free Unlimited · {flyerData.postalCode}
+                </span>
+              )
             )}
           </div>
         </form>
 
         {/* Quick Search Chips */}
-        {!data && !loading && (
+        {!flyerData && !onlineData && !isLoading && (
           <div className="mt-4">
             <p className="mb-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Try comparing:
+              Try searching local flyers:
             </p>
             <div className="flex flex-wrap gap-2">
               {QUICK_SEARCHES.map((term) => (
@@ -404,7 +480,8 @@ export function CompareView() {
                   type="button"
                   onClick={() => {
                     setQuery(term);
-                    runSearch(term, onSaleOnly);
+                    if (mode === "flyers") runFlyerSearch(term);
+                    else runOnlineSearch(term, onSaleOnly);
                   }}
                   className="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-emerald-800 dark:hover:text-emerald-400"
                 >
@@ -421,23 +498,76 @@ export function CompareView() {
           </div>
         )}
 
-        {/* Comparison Results */}
-        {data && (
-          <section className="mt-4 space-y-3" aria-label="Price comparison results">
-            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+        {/* LOCAL FLYERS RESULTS */}
+        {mode === "flyers" && flyerData && (
+          <section className="mt-4 space-y-3" aria-label="Local weekly flyer matches">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
               <span>
-                {data.results.length} offers sorted by lowest estimated net price
+                {flyerData.items.length} local flyer deal{flyerData.items.length === 1 ? "" : "s"} near {flyerData.postalCode}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSwitchMode("online")}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-semibold text-zinc-800 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Check Online Prices
+              </button>
+            </div>
+
+            {flyerData.items.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center dark:border-zinc-800 dark:bg-zinc-900/60">
+                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  No local weekly flyer matches for &quot;{query}&quot; near {flyerData.postalCode}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode("online")}
+                  className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Check Online Prices + Codes
+                </button>
+              </div>
+            ) : (
+              flyerData.items.map((item) => <FlyerItemCard key={item.id} item={item} />)
+            )}
+          </section>
+        )}
+
+        {/* ONLINE + CODES RESULTS */}
+        {mode === "online" && onlineData && (
+          <section className="mt-4 space-y-3" aria-label="Online price comparison results">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+              <span>
+                {onlineData.results.length} online offers sorted by lowest estimated net price
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                {onlineData.cached ? (
+                  <>
+                    <Database className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    Cached 6h · 0 credits
+                  </>
+                ) : onlineData.provider === "demo" ? (
+                  <>
+                    <Sparkles className="h-3 w-3 text-amber-500" />
+                    Demo mode
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    Live via {onlineData.provider === "serpapi" ? "SerpApi" : "Serper"}
+                  </>
+                )}
               </span>
             </div>
 
-            {data.results.length === 0 ? (
+            {onlineData.results.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
-                No matching listings found. Try disabling &quot;On Sale Only&quot; or broadening your query.
+                No matching online listings found. Try disabling &quot;On Sale Only&quot;.
               </div>
             ) : (
-              data.results.map((item) => (
-                <CompareResultCard key={item.id} item={item} />
-              ))
+              onlineData.results.map((item) => <CompareResultCard key={item.id} item={item} />)
             )}
           </section>
         )}

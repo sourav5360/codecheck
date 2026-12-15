@@ -23,6 +23,8 @@ type SyncCompleteListener = () => void;
 interface AppContextValue {
   region: Region;
   setRegion: (r: Region) => void;
+  postalCode: string;
+  setPostalCode: (code: string) => void;
   theme: "light" | "dark";
   toggleTheme: () => void;
   savedCouponIds: string[];
@@ -55,6 +57,7 @@ const TRIED_TTL_MS = 30 * 60 * 1000; // 30-minute session TTL
 
 const STORAGE_KEYS = {
   region: "codecheck:region",
+  postalCode: "codecheck:postal_code",
   theme: "codecheck:theme",
   savedCoupons: "codecheck:saved_coupons",
   pinnedStores: "codecheck:pinned_stores",
@@ -64,6 +67,7 @@ const STORAGE_KEYS = {
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   const [region, setRegionState] = useState<Region>("Global");
+  const [postalCode, setPostalCodeState] = useState<string>("M5V3A8");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [savedCouponIds, setSavedCouponIds] = useState<string[]>([]);
   const [pinnedStoreDomains, setPinnedStoreDomains] = useState<string[]>([]);
@@ -82,6 +86,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       const storedRegion = localStorage.getItem(STORAGE_KEYS.region) as Region | null;
       if (storedRegion === "CA" || storedRegion === "US" || storedRegion === "Global") {
         setRegionState(storedRegion);
+      }
+
+      const storedPostal = localStorage.getItem(STORAGE_KEYS.postalCode);
+      if (storedPostal && /^[A-Z0-9]{5,6}$/.test(storedPostal)) {
+        setPostalCodeState(storedPostal);
       }
 
       const storedTheme = localStorage.getItem(STORAGE_KEYS.theme);
@@ -180,6 +189,18 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_KEYS.region, next);
     } catch {
       // ignore
+    }
+  }, []);
+
+  const setPostalCode = useCallback((raw: string) => {
+    const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(clean) || /^\d{5}$/.test(clean)) {
+      setPostalCodeState(clean);
+      try {
+        localStorage.setItem(STORAGE_KEYS.postalCode, clean);
+      } catch {
+        // ignore
+      }
     }
   }, []);
 
@@ -349,6 +370,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     () => ({
       region,
       setRegion,
+      postalCode,
+      setPostalCode,
       theme,
       toggleTheme,
       savedCouponIds,
@@ -373,6 +396,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     [
       region,
       setRegion,
+      postalCode,
+      setPostalCode,
       theme,
       toggleTheme,
       savedCouponIds,

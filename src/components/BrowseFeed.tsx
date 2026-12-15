@@ -1,12 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Flame, SlidersHorizontal, Tag } from "lucide-react";
-import { CATEGORIES_LIST, type CouponDTO, type SortOption } from "@/lib/types";
+import { Flame, Newspaper, SlidersHorizontal, Tag } from "lucide-react";
+import {
+  CATEGORIES_LIST,
+  type CouponDTO,
+  type FlyerItemDTO,
+  type SortOption,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "./AppProviders";
 import { TopBar } from "./TopBar";
 import { CouponCard } from "./CouponCard";
+import { FlyerItemCard } from "./FlyerItemCard";
 import { FallbackSearchCard } from "./FallbackSearchCard";
 
 interface BrowseFeedProps {
@@ -21,15 +27,43 @@ const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
 ];
 
 export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
-  const { region, subscribeCouponUpdate, subscribeSyncComplete } = useApp();
+  const { region, postalCode, subscribeCouponUpdate, subscribeSyncComplete } = useApp();
   const [coupons, setCoupons] = useState<CouponDTO[]>(initialCoupons);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [codesOnly, setCodesOnly] = useState<boolean>(true);
+  const [showFlyers, setShowFlyers] = useState<boolean>(false);
+  const [flyerItems, setFlyerItems] = useState<FlyerItemDTO[]>([]);
+  const [loadingFlyers, setLoadingFlyers] = useState<boolean>(false);
   const [sort, setSort] = useState<SortOption>("best_verified");
   const [expiring48h, setExpiring48h] = useState(false);
   const [loading, setLoading] = useState(false);
   const isFirstRender = useRef(true);
+
+  useEffect(() => {
+    if (!showFlyers) return;
+    const controller = new AbortController();
+    setLoadingFlyers(true);
+    const params = new URLSearchParams({ postalCode });
+    if (selectedCategory !== "all") params.set("category", selectedCategory);
+    if (searchQuery.trim()) {
+      params.set("q", searchQuery.trim());
+    }
+
+    const endpoint = searchQuery.trim()
+      ? `/api/flyers/search?${params.toString()}`
+      : `/api/flyers?${params.toString()}`;
+
+    fetch(endpoint, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.items) setFlyerItems(data.items);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingFlyers(false));
+
+    return () => controller.abort();
+  }, [showFlyers, postalCode, selectedCategory, searchQuery]);
 
   const fetchFeed = useCallback(
     async (signal?: AbortSignal) => {
@@ -154,61 +188,99 @@ export function BrowseFeed({ initialCoupons }: BrowseFeedProps) {
         {/* Compact Filter Bar */}
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Codes Only Toggle (ON by default) */}
+            {/* Weekly Flyers Pill */}
             <button
               type="button"
-              aria-pressed={codesOnly}
-              onClick={() => setCodesOnly((v) => !v)}
+              aria-pressed={showFlyers}
+              onClick={() => setShowFlyers((v) => !v)}
               className={cn(
                 "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                codesOnly
-                  ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                showFlyers
+                  ? "border-emerald-500/50 bg-emerald-600 text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
               )}
             >
-              <Tag className="h-3.5 w-3.5" />
-              Codes Only
+              <Newspaper className="h-3.5 w-3.5" />
+              Weekly Flyers
             </button>
 
-            <label className="relative inline-flex items-center">
-              <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
-              <select
-                aria-label="Sort coupons"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortOption)}
-                className="h-8 appearance-none rounded-lg border border-zinc-200 bg-white pl-7 pr-6 text-xs font-medium text-zinc-800 focus:border-emerald-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!showFlyers && (
+              <>
+                {/* Codes Only Toggle (ON by default) */}
+                <button
+                  type="button"
+                  aria-pressed={codesOnly}
+                  onClick={() => setCodesOnly((v) => !v)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                    codesOnly
+                      ? "border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                  )}
+                >
+                  <Tag className="h-3.5 w-3.5" />
+                  Codes Only
+                </button>
 
-            <button
-              type="button"
-              aria-pressed={expiring48h}
-              onClick={() => setExpiring48h((v) => !v)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                expiring48h
-                  ? "border-amber-500/50 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300"
-                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              )}
-            >
-              <Flame className="h-3.5 w-3.5" />
-              48h
-            </button>
+                <label className="relative inline-flex items-center">
+                  <SlidersHorizontal className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-500" />
+                  <select
+                    aria-label="Sort coupons"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as SortOption)}
+                    className="h-8 appearance-none rounded-lg border border-zinc-200 bg-white pl-7 pr-6 text-xs font-medium text-zinc-800 focus:border-emerald-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  aria-pressed={expiring48h}
+                  onClick={() => setExpiring48h((v) => !v)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                    expiring48h
+                      ? "border-amber-500/50 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-300"
+                      : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  )}
+                >
+                  <Flame className="h-3.5 w-3.5" />
+                  48h
+                </button>
+              </>
+            )}
           </div>
 
           <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            {loading ? "Updating…" : `${coupons.length} verified`}
+            {showFlyers
+              ? loadingFlyers
+                ? "Loading flyers…"
+                : `${flyerItems.length} flyer deals · ${postalCode}`
+              : loading
+                ? "Updating…"
+                : `${coupons.length} verified`}
           </span>
         </div>
 
-        {/* Coupon Feed or 1-Tap Fallback Search */}
-        {coupons.length === 0 ? (
+        {/* Weekly Flyers Mode vs Coupon Feed */}
+        {showFlyers ? (
+          flyerItems.length === 0 && !loadingFlyers ? (
+            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white p-6 text-center text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
+              No local weekly flyer items found for {postalCode}. Try another category or postal code.
+            </div>
+          ) : (
+            <section aria-label="Local weekly flyer deals" className="space-y-3">
+              {flyerItems.map((item) => (
+                <FlyerItemCard key={item.id} item={item} />
+              ))}
+            </section>
+          )
+        ) : coupons.length === 0 ? (
           <FallbackSearchCard
             query={searchQuery.trim() || (selectedCategory !== "all" ? selectedCategory : "online stores")}
             onReset={() => {

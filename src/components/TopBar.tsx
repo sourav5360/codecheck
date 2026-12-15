@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
+import { Check, MapPin, Moon, RefreshCw, ScanBarcode, Search, Sun, X } from "lucide-react";
 import { useApp } from "./AppProviders";
 import type { Region } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
@@ -34,9 +34,14 @@ export function TopBar({
 }: TopBarProps) {
   const pathname = usePathname();
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [postalOpen, setPostalOpen] = useState(false);
+  const [postalDraft, setPostalDraft] = useState("");
+  const [postalError, setPostalError] = useState(false);
   const {
     region,
     setRegion,
+    postalCode,
+    setPostalCode,
     theme,
     toggleTheme,
     lastSyncAt,
@@ -46,6 +51,18 @@ export function TopBar({
   } = useApp();
 
   const updatedLabel = lastSyncAt ? `Updated ${formatRelativeTime(lastSyncAt)}` : "Refresh";
+
+  const handleSavePostal = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = postalDraft.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(clean) || /^\d{5}$/.test(clean)) {
+      setPostalCode(clean);
+      setPostalError(false);
+      setPostalOpen(false);
+    } else {
+      setPostalError(true);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/95 pt-safe">
@@ -102,6 +119,58 @@ export function TopBar({
                 {refreshingFeeds ? "Syncing…" : updatedLabel}
               </span>
             </button>
+
+            {/* Compact Postal / ZIP Selector */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setPostalDraft(postalCode);
+                  setPostalError(false);
+                  setPostalOpen((v) => !v);
+                }}
+                aria-label="Set postal or ZIP code"
+                title="Local flyers postal / ZIP code"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                <span className="font-mono">{postalCode}</span>
+              </button>
+
+              {postalOpen && (
+                <form
+                  onSubmit={handleSavePostal}
+                  className="absolute right-0 top-10 z-50 w-56 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                  <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                    Postal / ZIP Code
+                  </label>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      type="text"
+                      value={postalDraft}
+                      onChange={(e) => {
+                        setPostalDraft(e.target.value.toUpperCase());
+                        setPostalError(false);
+                      }}
+                      placeholder="M5V 3A8 or 10001"
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2 font-mono text-xs uppercase text-zinc-950 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Set
+                    </button>
+                  </div>
+                  {postalError && (
+                    <p className="mt-1 text-[10px] text-red-600 dark:text-red-400">
+                      Enter Canadian (A1A1A1) or US 5-digit ZIP.
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
 
             {/* Region Toggle */}
             <div
