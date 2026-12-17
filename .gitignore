@@ -29,3 +29,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# env files (all variants except the example)
+.env.*
+!.env.example
+
+# netlify local state
+.netlify/
